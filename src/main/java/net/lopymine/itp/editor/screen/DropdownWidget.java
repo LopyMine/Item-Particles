@@ -3,6 +3,8 @@ package net.lopymine.itp.editor.screen;
 import java.util.*;
 import java.util.function.IntConsumer;
 import lombok.Setter;
+import net.lopymine.itp.editor.EditorStyle;
+import net.lopymine.itp.utils.WidgetUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.*;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -20,8 +22,6 @@ public class DropdownWidget extends AbstractWidget {
 	private static final int BACKGROUND_COLOR = 0xF0100010;
 	private static final int BORDER_COLOR = 0xFF5A5A5A;
 	private static final int HOVER_COLOR = 0x40FFFFFF;
-	private static final int SELECTED_COLOR = 0xFFFFDD00;
-	private static final int MORE_COLOR = -6250336;
 
 	private final List<Component> options = new ArrayList<>();
 	private final IntConsumer onSelect;
@@ -63,8 +63,16 @@ public class DropdownWidget extends AbstractWidget {
 		return this.hasMore() ? this.getVisibleRows() - 1 : this.getVisibleRows();
 	}
 
+	//? if >=26.4 {
+	/*@Override
+	protected void extractWidgetRenderState(GuiGraphicsExtractor context) {
+		int mouseX = context.mouseX();
+		int mouseY = context.mouseY();
+		float deltaTicks = WidgetUtils.getDeltaTicks();
+	*///?} else {
 	@Override
 	protected void extractWidgetRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float deltaTicks) {
+	//?}
 		int x = this.getX();
 		int y = this.getY();
 		int right = x + this.getWidth();
@@ -90,11 +98,11 @@ public class DropdownWidget extends AbstractWidget {
 				context.fill(x + 1, rowY, right - 1, rowY + ROW_HEIGHT, HOVER_COLOR);
 			}
 
-			context.text(font, this.options.get(index), x + 4, rowY + 2, index == this.selected ? SELECTED_COLOR : -1);
+			context.text(font, this.options.get(index), x + 4, rowY + 2, index == this.selected ? EditorStyle.HIGHLIGHT_COLOR : -1);
 		}
 
 		if (this.hasMore()) {
-			context.text(font, Component.literal(MORE), x + 4, y + 1 + rows * ROW_HEIGHT + 2, MORE_COLOR);
+			context.text(font, Component.literal(MORE), x + 4, y + 1 + rows * ROW_HEIGHT + 2, EditorStyle.SECONDARY_TEXT_COLOR);
 		}
 	}
 

@@ -1,0 +1,177 @@
+package net.lopymine.itp.editor;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import lombok.Getter;
+import net.lopymine.itp.ItemParticles;
+import net.lopymine.itp.atlas.*;
+import net.lopymine.itp.client.ItemParticlesClient;
+import net.lopymine.itp.element.texture.provider.ITextureProvider;
+import net.lopymine.itp.t2o.Texture2ObjectsManager;
+import net.lopymine.itp.utils.DynamicTextures;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.*;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.*;
+import net.minecraft.server.packs.repository.PackSource;
+import net.minecraft.server.packs.resources.*;
+import net.minecraft.util.Util;
+import org.jetbrains.annotations.Nullable;
+
+public class EditorPackResources implements ItemParticlesAtlasManager.SpriteOverride {
+
+	public static final Identifier ATLAS_ID = ItemParticles.id("textures/atlas/editor_particles");
+
+	private final PackEditSession session;
+	@Getter
+	private final TextureAtlas atlas;
+
+	@Nullable
+	private CloseableResourceManager manager;
+	private final Map<Identifier, Identifier> workingTextures = new HashMap<>();
+
+	private boolean ready;
+	private boolean closed;
+
+	public EditorPackResources(PackEditSession session) {
+		this.session = session;
+		this.atlas = OtherAtlasManager.createAtlas(ATLAS_ID);
+
+		ItemParticlesAtlasManager.setSPRITE_OVERRIDE(this);
+
+		this.reload();
+	}
+
+	public CompletableFuture<Void> reload() {
+		if (this.closed) {
+			return CompletableFuture.completedFuture(null);
+		}
+
+		this.ready = false;
+
+		CloseableResourceManager previous = this.manager;
+		CloseableResourceManager manager = this.createManager();
+
+		this.manager = manager;
+		Texture2ObjectsManager.setRESOURCE_MANAGER_OVERRIDE(manager);
+		ITextureProvider.clear();
+		this.releaseWorkingTextures();
+
+		return SpriteLoader.create(this.atlas)
+				//? if >=1.21.9 {
+				.loadAndStitch(manager, ItemParticlesAtlasManager.FOLDER_ID, 0, Util.backgroundExecutor(), Set.of())
+				//?} else {
+				/*.loadAndStitch(manager, ItemParticlesAtlasManager.FOLDER_ID, 0, Util.backgroundExecutor())
+				*///?}
+				.handleAsync((preparations, throwable) -> {
+					this.upload(preparations, throwable, previous);
+					return null;
+				}, Minecraft.getInstance());
+	}
+
+	public ResourceManager getResourceManager() {
+		return this.manager == null || this.closed ? Minecraft.getInstance().getResourceManager() : this.manager;
+	}
+
+	public Identifier getWorkingTexture(Identifier id) {
+		if (this.manager == null || this.closed) {
+			return id;
+		}
+		return this.workingTextures.computeIfAbsent(id, this::loadWorkingTexture);
+	}
+
+	private Identifier loadWorkingTexture(Identifier id) {
+		Optional<Resource> resource = this.getResourceManager().getResource(id);
+		if (resource.isEmpty()) {
+			return id;
+		}
+
+		Identifier textureId = ItemParticles.id("editor_textures/%s/%s".formatted(id.getNamespace(), id.getPath()));
+		try (InputStream stream = resource.get().open()) {
+			NativeImage image = NativeImage.read(stream);
+			DynamicTextures.register(textureId, image);
+			return textureId;
+		} catch (IOException e) {
+			ItemParticlesClient.LOGGER.warn("Failed to read working texture \"{}\":", id, e);
+			return id;
+		}
+	}
+
+	private void releaseWorkingTextures() {
+		this.workingTextures.forEach((id, textureId) -> {
+			if (!id.equals(textureId)) {
+				DynamicTextures.release(textureId);
+			}
+		});
+		this.workingTextures.clear();
+	}
+
+	private CloseableResourceManager createManager() {
+		List<PackResources> packs = new ArrayList<>(Minecraft.getInstance().getResourcePackRepository().openAllSelected());
+		packs.add(this.createWorkFolderPack());
+		return new MultiPackResourceManager(PackType.CLIENT_RESOURCES, packs);
+	}
+
+	private PackResources createWorkFolderPack() {
+		String packName = this.session.getPackName();
+		String packId = "%s_editor/%s".formatted(ItemParticles.MOD_ID, packName);
+
+		//? if >=1.21.1 {
+		PackLocationInfo location = new PackLocationInfo(packId, Component.literal(packName), PackSource.BUILT_IN, Optional.empty());
+		return new PathPackResources(location, this.session.getPackFolder());
+		//?} else {
+		/*return new PathPackResources(packId, this.session.getPackFolder(), true);
+		*///?}
+	}
+
+	private void upload(@Nullable SpriteLoader.Preparations preparations, @Nullable Throwable throwable, @Nullable CloseableResourceManager previous) {
+		if (previous != null) {
+			previous.close();
+		}
+		if (throwable != null || preparations == null) {
+			ItemParticlesClient.LOGGER.error("Failed to stitch editor atlas of resource pack \"{}\":", this.session.getPackName(), throwable);
+			return;
+		}
+		if (this.closed) {
+			return;
+		}
+
+		this.atlas.upload(preparations);
+		this.ready = true;
+		ITextureProvider.clear();
+	}
+
+	@Override
+	@Nullable
+	public TextureAtlasSprite getSprite(Identifier id) {
+		if (!this.ready || this.closed) {
+			return null;
+		}
+
+		TextureAtlasSprite sprite = this.atlas.getSprite(id);
+		return MissingTextureAtlasSprite.getLocation().equals(sprite.contents().name()) ? null : sprite;
+	}
+
+	public void close() {
+		if (this.closed) {
+			return;
+		}
+
+		this.closed = true;
+		this.ready = false;
+
+		ItemParticlesAtlasManager.setSPRITE_OVERRIDE(null);
+		Texture2ObjectsManager.setRESOURCE_MANAGER_OVERRIDE(null);
+		OtherAtlasManager.releaseAtlas(this.atlas);
+		ITextureProvider.clear();
+		this.releaseWorkingTextures();
+
+		if (this.manager != null) {
+			this.manager.close();
+			this.manager = null;
+		}
+	}
+}

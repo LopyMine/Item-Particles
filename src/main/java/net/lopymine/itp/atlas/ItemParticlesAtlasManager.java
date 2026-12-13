@@ -2,7 +2,7 @@ package net.lopymine.itp.atlas;
 
 import java.util.Set;
 import java.util.concurrent.*;
-import lombok.Getter;
+import lombok.*;
 import net.lopymine.itp.ItemParticles;
 import net.lopymine.itp.family.atlas.manager.FamilyParticlesAtlasManager;
 import net.minecraft.client.Minecraft;
@@ -20,16 +20,17 @@ public class ItemParticlesAtlasManager {
 	public static final Identifier FOLDER_ID = ItemParticles.id("particles");
 	public static final Identifier LEGACY_FOLDER_ID = ItemParticles.id("iparticles");
 	private static ItemParticlesAtlasManager INSTANCE;
+	@Setter
+	@Nullable
+	private static SpriteOverride SPRITE_OVERRIDE;
 	@Getter
 	private final TextureAtlas atlas;
 	@Getter
 	private final TextureAtlas legacyAtlas;
 
 	public ItemParticlesAtlasManager() {
-		this.atlas = new TextureAtlas(ATLAS_ID);
-		this.legacyAtlas = new TextureAtlas(LEGACY_ATLAS_ID);
-		Minecraft.getInstance().getTextureManager().register(ATLAS_ID, this.atlas);
-		Minecraft.getInstance().getTextureManager().register(LEGACY_ATLAS_ID, this.legacyAtlas);
+		this.atlas = OtherAtlasManager.createAtlas(ATLAS_ID);
+		this.legacyAtlas = OtherAtlasManager.createAtlas(LEGACY_ATLAS_ID);
 	}
 
 	public static ItemParticlesAtlasManager getInstance() {
@@ -82,6 +83,10 @@ public class ItemParticlesAtlasManager {
 				return this.getMissingSprite();
 			}
 			if (atlasId == null || ATLAS_ID.equals(atlasId) || LEGACY_ATLAS_ID.equals(atlasId)) {
+				TextureAtlasSprite overridden = SPRITE_OVERRIDE == null ? null : SPRITE_OVERRIDE.getSprite(id);
+				if (overridden != null) {
+					return overridden;
+				}
 				TextureAtlasSprite sprite = this.atlas.getSprite(id);
 				if (sprite != getMissingSprite(this.atlas)) {
 					return sprite;
@@ -121,5 +126,11 @@ public class ItemParticlesAtlasManager {
 
 	private static TextureAtlasSprite getMissingSprite(TextureAtlas atlas) {
 		return /*? if >=1.21 {*/ atlas.missingSprite /*?} else {*/ /*atlas.getSprite(MissingTextureAtlasSprite.getLocation()) *//*?}*/;
+	}
+
+	public interface SpriteOverride {
+
+		@Nullable
+		TextureAtlasSprite getSprite(Identifier id);
 	}
 }

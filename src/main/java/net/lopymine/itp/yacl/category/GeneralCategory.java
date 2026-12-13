@@ -7,10 +7,12 @@ import net.lopymine.itp.config.ItemParticlesConfig;
 import net.lopymine.itp.config.sub.*;
 import net.lopymine.itp.config.sub.ItemParticlesCacheConfig.CacheInvalidateMode;
 import net.lopymine.itp.config.sub.ItemParticlesFamilyGenerationConfig.Mode;
+import net.lopymine.itp.editor.screen.ParticlesResourcePackEditorScreen;
 import net.lopymine.itp.yacl.screen.*;
 import net.lopymine.mossylib.utils.ScreenUtils;
 import net.lopymine.mossylib.yacl.api.*;
 import net.lopymine.mossylib.yacl.extension.SimpleOptionExtension;
+import net.minecraft.client.Minecraft;
 
 @ExtensionMethod(SimpleOptionExtension.class)
 public class GeneralCategory {
@@ -72,7 +74,17 @@ public class GeneralCategory {
 				SimpleOption.<Boolean>startBuilder("nbt_debug_mode_enabled")
 						.withBinding(defConfig.isNbtDebugModeEnabled(), config::isNbtDebugModeEnabled, config::setNbtDebugModeEnabled, false)
 						.withController()
-						.withDescription(SimpleContent.NONE)
+						.withDescription(SimpleContent.NONE),
+				SimpleOption.startButtonBuilder("open_editor", (screen, option) -> {
+					ScreenUtils.set(new ParticlesResourcePackEditorScreen(screen));
+				}).custom((builder) -> {
+					//? if >=1.21.11 {
+					if (Minecraft.getInstance().level != null) {
+						return;
+					}
+					builder.available(false).text(ItemParticles.text("editor.only_in_world"));
+					//?}
+				})
 		);
 	}
 

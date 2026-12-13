@@ -123,7 +123,10 @@
 		
 		{
 			"item": "minecraft:diamond_spear",
-			"spawn_area": "2d/diamond_spear_glint.png",
+			"spawn_area": {
+				"minecraft:item/diamond_spear_in_hand": "2d/diamond_spear_glint.png",
+				"minecraft:item/diamond_spear": "2d/diamond_spear_glint_0.png"
+			},
 			"spawn_count": [0, 2],
 			"spawn_frequency": [10, 40],
 			"speed_coefficient": 0.1,

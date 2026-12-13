@@ -12,7 +12,6 @@ import net.lopymine.itp.element.controller.color.ColorController;
 import net.lopymine.itp.element.predicate.ISpawnPredicate;
 import net.lopymine.itp.manager.ItemParticleManager.ItemParticleRequest;
 import net.lopymine.itp.utils.ParticlesOptionUtils;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -24,6 +23,7 @@ public class ParticleSpawner extends TickElement implements IParticleSpawner {
 
 	private final RandomSource random = RandomSource.create();
 
+	@Nullable
 	private IParticleSpawnArea spawnArea;
 	private IntegerRange countRange;
 	private IntegerRange frequencyRange;
@@ -35,7 +35,7 @@ public class ParticleSpawner extends TickElement implements IParticleSpawner {
 	private String source;
 	private int nextSpawnTicks = 0;
 
-	public ParticleSpawner(IParticleSpawnArea spawnArea, IntegerRange countRange, IntegerRange frequencyRange, double speedCoefficient, IColorProvider colorType, ISpawnPredicate spawnCondition, Function<SpawnContext, ItemParticleRequest> function) {
+	public ParticleSpawner(@Nullable IParticleSpawnArea spawnArea, IntegerRange countRange, IntegerRange frequencyRange, double speedCoefficient, IColorProvider colorType, ISpawnPredicate spawnCondition, Function<SpawnContext, ItemParticleRequest> function) {
 		this.spawnArea        = spawnArea;
 		this.countRange       = countRange;
 		this.frequencyRange   = frequencyRange;
@@ -50,7 +50,8 @@ public class ParticleSpawner extends TickElement implements IParticleSpawner {
 
 		if (this.nextSpawnTicks == 0) {
 			int ticks = this.random.nextIntBetweenInclusive(this.frequencyRange.getMin(), this.frequencyRange.getMax());
-			int ticksToWaitForNextSpawn = (int) ((((float) ticks)) * ItemParticlesConfig.getInstance().getCoefficientsConfig().getCooldownCoefficient(context.category()));
+			double cooldownCoefficient = context.preview() ? 1.0D : ItemParticlesConfig.getInstance().getCoefficientsConfig().getCooldownCoefficient(context.category());
+			int ticksToWaitForNextSpawn = (int) (ticks * cooldownCoefficient);
 			this.nextSpawnTicks = this.ticks + ticksToWaitForNextSpawn;
 		}
 
@@ -74,27 +75,24 @@ public class ParticleSpawner extends TickElement implements IParticleSpawner {
 	}
 
 	private List<ItemParticleRequest> createParticles(int spawnCount, SpawnContext context, Consumer<ItemParticleRequest> consumer) {
-		if (!ItemParticlesClient.isValidationEnabled() && !this.spawnCondition.test(context.stack())) {
-			return List.of();
-		}
-
 		SpawnCategory category = context.category();
 		ItemParticlesConfig config = ItemParticlesConfig.getInstance();
+		boolean unrestricted = ItemParticlesClient.isValidationEnabled() || context.preview();
 
-		if (!ItemParticlesClient.isValidationEnabled() && !config.getParticleConfig().isSpawnEnabled(category)) {
+		if (!unrestricted && !config.getParticleConfig().isSpawnEnabled(category)) {
 			return List.of();
 		}
 
-		if (!ItemParticlesClient.isValidationEnabled() && config.getWhitelistsConfig().getConfig(category).cannotProcess(context.stack().getItem())) {
+		if (!unrestricted && config.getWhitelistsConfig().getConfig(category).cannotProcess(context.stack().getItem())) {
 			return List.of();
 		}
 
-		float count = (float) ((((float) spawnCount)) * config.getCoefficientsConfig().getCountCoefficient(category));
+		float count = (float) (spawnCount * (context.preview() ? 1.0D : config.getCoefficientsConfig().getCountCoefficient(category)));
 		int countOfParticles = ItemParticlesClient.isValidationEnabled() ? 1 : (count > 0.0F && count < 1.0F ? 1 : (int) count);
 
 		List<ItemParticleRequest> particles = new ArrayList<>();
 		for (int i = 0; i < countOfParticles; i++) {
-			if (!ItemParticlesClient.isValidationEnabled() && !ParticlesOptionUtils.canSpawnParticle(this.random)) {
+			if (!unrestricted && !ParticlesOptionUtils.canSpawnParticle(this.random)) {
 				continue;
 			}
 
@@ -102,28 +100,13 @@ public class ParticleSpawner extends TickElement implements IParticleSpawner {
 			consumer.accept(particle);
 
 			particle.setSpawner(this);
-			this.setSpawnPos(particle);
+			particle.setSpawnArea(this.spawnArea);
 			this.setParticleColorController(particle, context);
 
 			particles.add(particle);
 		}
 
 		return particles;
-	}
-
-	private void setSpawnPos(ItemParticleRequest particle) {
-		particle.setSpawnPosFunction(this.getRandomPos(particle.getRandom()));
-	}
-
-	@Nullable
-	private Function<Identifier, @Nullable IParticleSpawnPos> getRandomPos(RandomSource random) {
-		if (this.spawnArea == AdvancedSpawnAreas.FULL) {
-			return (ignored) -> AdvancedSpawnPos.FULL_POS;
-		}
-		if (this.spawnArea.isEmpty()) {
-			return null;
-		}
-		return this.spawnArea.getRandomPosFunction(random);
 	}
 
 	private void setParticleColorController(ItemParticleRequest request, SpawnContext context) {

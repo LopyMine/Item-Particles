@@ -13,7 +13,7 @@ import net.lopymine.itp.client.ItemParticlesClient;
 import net.lopymine.itp.config.ItemParticlesConfig;
 import net.lopymine.itp.extension.NativeImageExtension;
 import net.lopymine.itp.family.utils.FamilySafeRenderExecutor;
-import net.minecraft.client.Minecraft;
+import net.lopymine.itp.utils.DynamicTextures;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 //? if <1.21.4 {
@@ -280,7 +280,7 @@ public class FamilyParticlesAtlasCacheManager {
 	public static void clear() {
 		for (Map<Identifier, Map<Identifier, NativeImage>> value : NAMESPACE_TEXTURES.values()) {
 			for (Identifier id : value.keySet()) {
-				Minecraft.getInstance().getTextureManager().release(id);
+				DynamicTextures.release(id);
 			}
 		}
 		NAMESPACE_TEXTURES.clear();

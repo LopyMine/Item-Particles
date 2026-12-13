@@ -15,7 +15,7 @@ public class ItemTexture implements ITexture {
 	private CachedItem cachedItem;
 
 	@Nullable
-	private ItemStack stack;
+	private transient ItemStack stack;
 
 	public ItemTexture(@NotNull CachedItem cachedItem) {
 		this.cachedItem = cachedItem;

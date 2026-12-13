@@ -24,6 +24,10 @@ import org.jetbrains.annotations.*;
 import static net.lopymine.mossylib.utils.CommandUtils.argument;
 import static net.lopymine.mossylib.utils.CommandUtils.literal;
 
+//? if >=26.4 {
+/*import net.minecraft.commands.suggestions.SuggestionContext;
+*///?}
+
 //? if >=1.21.11 {
 
 import net.minecraft.util.Util;

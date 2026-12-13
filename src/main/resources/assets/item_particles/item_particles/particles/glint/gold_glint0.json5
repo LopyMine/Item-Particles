@@ -192,7 +192,10 @@
 		
 		{
 			"item": "minecraft:golden_spear",
-			"spawn_area": "2d/golden_spear_glint.png",
+			"spawn_area": {
+				"minecraft:item/golden_spear_in_hand": "2d/golden_spear_glint.png",
+				"minecraft:item/golden_spear": "2d/golden_spear_glint0.png"
+			},
 			"spawn_count": [0, 2],
 			"spawn_frequency": [10, 40],
 			"speed_coefficient": 0.1,

@@ -20,8 +20,10 @@ import net.minecraft.client.multiplayer.ClientLevel;
 //? if >=1.21.9 {
 import net.minecraft.client.particle.SingleQuadParticle;
 //?} else {
+/*import net.minecraft.client.particle.TextureSheetParticle;
+*///?}
+//? if <26.2 {
 /*import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.minecraft.client.particle.TextureSheetParticle;
 *///?}
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 //? if >=26.1 {
@@ -70,6 +72,8 @@ public abstract class AbstractItemParticle<E extends AbstractItemParticle<E>> ex
 
 	private boolean spawnedInHand;
 	private double handDepth;
+	@Nullable
+	private Quaternionf previewFacing;
 
 	private double lastWidth = StaticSize.STANDARD_SIZE.getWidth();
 	private double lastHeight = StaticSize.STANDARD_SIZE.getHeight();
@@ -119,6 +123,7 @@ public abstract class AbstractItemParticle<E extends AbstractItemParticle<E>> ex
 
 		if (this.colorController != null) {
 			this.colorController.tick(this.getElement());
+			this.applyTextureTint();
 		}
 
 		this.dynamicSizeController.tick(this.getElement());
@@ -174,7 +179,7 @@ public abstract class AbstractItemParticle<E extends AbstractItemParticle<E>> ex
 	@Override
 	@SuppressWarnings("NullableProblems")
 	public void extract(QuadParticleRenderState state, Camera camera, float tickProgress) {
-		if (this.isInFrontOfHand(camera, tickProgress)) {
+		if (!this.hasSprite() || this.isInFrontOfHand(camera, tickProgress)) {
 			return;
 		}
 
@@ -189,7 +194,7 @@ public abstract class AbstractItemParticle<E extends AbstractItemParticle<E>> ex
 	//?} else {
 	/*@Override
 	public void render(VertexConsumer consumer, Camera camera, float tickProgress) {
-		if (this.isInFrontOfHand(camera, tickProgress)) {
+		if (!this.hasSprite() || this.isInFrontOfHand(camera, tickProgress)) {
 			return;
 		}
 
@@ -199,7 +204,7 @@ public abstract class AbstractItemParticle<E extends AbstractItemParticle<E>> ex
 			return;
 		}
 
-		this.renderQuad(consumer, this.getRolledBillboardRotation(camera, tickProgress), this.getRelativePosition(camera, tickProgress), this.getQuadSize(tickProgress), this.getLightColor(tickProgress));
+		this.renderQuad(consumer, this.getRolledBillboardRotation(camera, tickProgress), this.getRelativePosition(camera, tickProgress), this.getQuadSize(tickProgress), this.getLightColor(tickProgress), QUAD_SIDE);
 	}
 	*///?}
 
@@ -285,6 +290,9 @@ public abstract class AbstractItemParticle<E extends AbstractItemParticle<E>> ex
 
 	//? if >=1.21.9 {
 	public void extractInHandSpace(QuadParticleRenderState particleTypeRenderState, Camera camera, float tickProgress, Matrix4f levelToHand, float sizeScale) {
+		if (!this.hasSprite()) {
+			return;
+		}
 		Quaternionf rotation = this.getRolledBillboardRotation(camera, tickProgress);
 		Vector3f position = this.getPositionInHandSpace(camera, tickProgress, levelToHand);
 
@@ -312,17 +320,22 @@ public abstract class AbstractItemParticle<E extends AbstractItemParticle<E>> ex
 	}
 	//?} else {
 	/*public void renderInHandSpace(VertexConsumer consumer, Camera camera, float tickProgress, Matrix4f levelToHand, float sizeScale) {
+		if (!this.hasSprite()) {
+			return;
+		}
 		Quaternionf rotation = this.getRolledBillboardRotation(camera, tickProgress);
 		Vector3f position = this.getPositionInHandSpace(camera, tickProgress, levelToHand);
 
-		this.renderQuad(consumer, rotation, position, this.getQuadSize(tickProgress) * sizeScale, this.getLightColor(tickProgress));
+		this.renderQuad(consumer, rotation, position, this.getQuadSize(tickProgress) * sizeScale, this.getLightColor(tickProgress), QUAD_SIDE);
 	}
+	*///?}
 
-	private void renderQuad(VertexConsumer consumer, Quaternionf rotation, Vector3f position, float size, int light) {
-		this.renderQuadVertex(consumer, rotation, position, QUAD_SIDE, -1.0F, size, this.getU1(), this.getV1(), light);
-		this.renderQuadVertex(consumer, rotation, position, QUAD_SIDE, 1.0F, size, this.getU1(), this.getV0(), light);
-		this.renderQuadVertex(consumer, rotation, position, -QUAD_SIDE, 1.0F, size, this.getU0(), this.getV0(), light);
-		this.renderQuadVertex(consumer, rotation, position, -QUAD_SIDE, -1.0F, size, this.getU0(), this.getV1(), light);
+	//? if <26.2 {
+	/*private void renderQuad(VertexConsumer consumer, Quaternionf rotation, Vector3f position, float size, int light, float side) {
+		this.renderQuadVertex(consumer, rotation, position, side, -1.0F, size, this.getU1(), this.getV1(), light);
+		this.renderQuadVertex(consumer, rotation, position, side, 1.0F, size, this.getU1(), this.getV0(), light);
+		this.renderQuadVertex(consumer, rotation, position, -side, 1.0F, size, this.getU0(), this.getV0(), light);
+		this.renderQuadVertex(consumer, rotation, position, -side, -1.0F, size, this.getU0(), this.getV1(), light);
 	}
 
 	private void renderQuadVertex(VertexConsumer consumer, Quaternionf rotation, Vector3f position, float offsetX, float offsetY, float size, float u, float v, int light) {
@@ -335,9 +348,76 @@ public abstract class AbstractItemParticle<E extends AbstractItemParticle<E>> ex
 	}
 	*///?}
 
+	public void enablePreview(Quaternionfc facing) {
+		this.previewFacing = new Quaternionf(facing);
+		this.hasPhysics = false;
+	}
+
+	//? if >=26.2 {
+	public void extractInPreview(QuadParticleRenderState state, Matrix4fc toPreview, Quaternionfc billboard, float tickProgress, float sizeScale) {
+		if (!this.isInitialized() || this.isDead() || !this.hasSprite()) {
+			return;
+		}
+		this.reportTexture();
+
+		int fullBright = 0xF000F0;
+		Vector3f position = this.getPreviewPosition(toPreview, tickProgress);
+		Quaternionf rotation = this.getPreviewRotation(billboard, tickProgress);
+
+		state.add(
+				this.getLayer(),
+				position.x(),
+				position.y(),
+				position.z(),
+				rotation.x,
+				rotation.y,
+				rotation.z,
+				rotation.w,
+				this.getQuadSize(tickProgress) * sizeScale,
+				this.getU0(),
+				this.getU1(),
+				this.getV0(),
+				this.getV1(),
+				ARGB.colorFromFloat(this.alpha, this.rCol, this.gCol, this.bCol),
+				fullBright
+		);
+	}
+	//?} else {
+	/*public void renderInPreview(VertexConsumer consumer, Matrix4fc toPreview, Quaternionfc billboard, float tickProgress, float sizeScale) {
+		if (!this.isInitialized() || this.isDead() || !this.hasSprite()) {
+			return;
+		}
+		this.reportTexture();
+
+		int fullBright = 0xF000F0;
+		this.renderQuad(consumer, this.getPreviewRotation(billboard, tickProgress), this.getPreviewPosition(toPreview, tickProgress), this.getQuadSize(tickProgress) * sizeScale, fullBright, 1.0F);
+	}
+	*///?}
+
+	private Vector3f getPreviewPosition(Matrix4fc toPreview, float tickProgress) {
+		return toPreview.transformPosition(
+				(float) Mth.lerp(tickProgress, this.xo, this.x),
+				(float) Mth.lerp(tickProgress, this.yo, this.y),
+				(float) Mth.lerp(tickProgress, this.zo, this.z),
+				new Vector3f()
+		);
+	}
+
+	private Quaternionf getPreviewRotation(Quaternionfc billboard, float tickProgress) {
+		Quaternionf rotation = new Quaternionf(billboard);
+		if (this.roll != 0.0F) {
+			rotation.rotateZ(Mth.lerp(tickProgress, this.oRoll, this.roll));
+		}
+		return rotation;
+	}
+
 	@Override
 	@Nullable
 	public Quaternionf getFacingRotation(Quaternionf quaternion) {
+		if (this.previewFacing != null) {
+			return quaternion.set(this.previewFacing);
+		}
+
 		//? if >=26.2 {
 		Camera camera = Minecraft.getInstance().gameRenderer.mainCamera();
 		//?} else {
@@ -358,8 +438,24 @@ public abstract class AbstractItemParticle<E extends AbstractItemParticle<E>> ex
 
 	public void setElementTexture(@NotNull ITexture texture) {
 		this.elementTexture = texture;
-		if (texture instanceof AtlasTexture atlasTexture && atlasTexture.getAtlasSprite() != null) {
+		if (!(texture instanceof AtlasTexture atlasTexture)) {
+			return;
+		}
+		if (atlasTexture.getAtlasSprite() == null) {
+			atlasTexture.initialize();
+		}
+		if (atlasTexture.getAtlasSprite() != null) {
 			this.setSprite(atlasTexture.getAtlasSprite());
+		}
+	}
+
+	public boolean hasSprite() {
+		return this.sprite != null;
+	}
+
+	private void applyTextureTint() {
+		if (this.elementTexture instanceof ColoredAtlasTexture coloredTexture && coloredTexture.getColor() != null) {
+			this.setColor(coloredTexture.getColor().apply(this.getColor()));
 		}
 	}
 

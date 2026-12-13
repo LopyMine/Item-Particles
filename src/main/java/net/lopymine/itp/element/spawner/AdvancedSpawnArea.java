@@ -1,14 +1,14 @@
 package net.lopymine.itp.element.spawner;
 
 import java.util.List;
-import java.util.function.Function;
 import net.lopymine.itp.t2o.*;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
-import org.jetbrains.annotations.NotNull;
-import org.jspecify.annotations.Nullable;
+import org.jetbrains.annotations.*;
 
-public record AdvancedSpawnArea(IParticleSpawnPos[] positions) implements IParticleSpawnArea {
+public record AdvancedSpawnArea(IParticleSpawnPos[] positions) {
+
+	public static final AdvancedSpawnArea EMPTY = new AdvancedSpawnArea(new IParticleSpawnPos[0]);
 
 	public static AdvancedSpawnArea createFull() {
 		return new AdvancedSpawnArea(new IParticleSpawnPos[]{AdvancedSpawnPos.FULL_POS});
@@ -29,13 +29,12 @@ public record AdvancedSpawnArea(IParticleSpawnPos[] positions) implements IParti
 		return this.positions.length == 0;
 	}
 
-	public Function<Identifier, @Nullable IParticleSpawnPos> getRandomPosFunction(RandomSource random) {
-		return (ignored) -> {
-			if (this.isEmpty()) {
-				return null;
-			}
-			return this.positions[random.nextInt(this.positions.length)];
-		};
+	@Nullable
+	public IParticleSpawnPos getRandomPos(RandomSource random) {
+		if (this.isEmpty()) {
+			return null;
+		}
+		return this.positions[random.nextInt(this.positions.length)];
 	}
 
 }

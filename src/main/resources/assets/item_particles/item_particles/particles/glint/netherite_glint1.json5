@@ -119,7 +119,10 @@
 		
 		{
 			"item": "minecraft:netherite_spear",
-			"spawn_area": "2d/netherite_spear_glint.png",
+			"spawn_area": {
+				"minecraft:item/netherite_spear_in_hand": "2d/netherite_spear_glint.png",
+				"minecraft:item/netherite_spear": "2d/netherite_spear_glint0.png"
+			},
 			"spawn_count": [0, 2],
 			"spawn_frequency": [10, 40],
 			"speed_coefficient": 0.1,

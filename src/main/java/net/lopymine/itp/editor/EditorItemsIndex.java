@@ -1,9 +1,11 @@
 package net.lopymine.itp.editor;
 
 import java.util.*;
+import net.lopymine.itp.ItemParticles;
 import net.lopymine.itp.utils.ItemStackUtils;
 import net.minecraft.core.registries.*;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.*;
 import org.jetbrains.annotations.Nullable;
 
@@ -21,6 +23,12 @@ public class EditorItemsIndex {
 
 	private EditorItemsIndex(List<Item> items) {
 		this.items = items;
+	}
+
+	public static EditorItemsIndex create(PackEditSession session) {
+		EditorItemsIndex index = create();
+		index.collectItemsWithParticles(session);
+		return index;
 	}
 
 	public static EditorItemsIndex create() {
@@ -91,5 +99,53 @@ public class EditorItemsIndex {
 				this.getId(key),
 				item.getName(ItemStackUtils.create(key)).getString()
 		).toLowerCase(Locale.ROOT));
+	}
+
+	private void collectItemsWithParticles(PackEditSession session) {
+		Set<String> itemIds = new HashSet<>();
+		Set<TagKey<Item>> tags = new HashSet<>();
+
+		for (EditorConfigEntry entry : session.getOtherEntries()) {
+			this.collectBindings(entry, itemIds, tags);
+		}
+		for (EditorConfigEntry entry : session.getPackEntries()) {
+			this.collectBindings(entry, itemIds, tags);
+		}
+
+		for (Item item : this.items) {
+			if (itemIds.contains(this.getId(item).toString())) {
+				this.itemsWithParticles.add(item);
+			}
+		}
+
+		if (tags.isEmpty()) {
+			return;
+		}
+
+		//? if >=1.21.4 {
+		BuiltInRegistries.ITEM.getTags().forEach((tag) -> {
+			if (!tags.contains(tag.key())) {
+				return;
+			}
+			tag.forEach((holder) -> this.itemsWithParticles.add(holder.value()));
+		});
+		//?} else {
+		/*BuiltInRegistries.ITEM.getTags().forEach((pair) -> {
+			if (!tags.contains(pair.getFirst())) {
+				return;
+			}
+			pair.getSecond().forEach((holder) -> this.itemsWithParticles.add(holder.value()));
+		});
+		*///?}
+	}
+
+	private void collectBindings(EditorConfigEntry entry, Set<String> itemIds, Set<TagKey<Item>> tags) {
+		for (String binding : entry.itemIds()) {
+			if (binding.startsWith("#")) {
+				tags.add(TagKey.create(Registries.ITEM, ItemParticles.parseId(binding.substring(1))));
+				continue;
+			}
+			itemIds.add(binding);
+		}
 	}
 }

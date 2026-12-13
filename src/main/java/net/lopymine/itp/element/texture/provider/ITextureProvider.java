@@ -1,6 +1,7 @@
 package net.lopymine.itp.element.texture.provider;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 import net.lopymine.itp.element.base.ITickElement;
 import net.lopymine.itp.element.texture.*;
@@ -8,7 +9,7 @@ import net.minecraft.util.RandomSource;
 
 public interface ITextureProvider extends ITickElement {
 
-	Map<Object, List<ITexture>> CACHED_SPRITES = new HashMap<>();
+	Map<Object, List<ITexture>> CACHED_SPRITES = new ConcurrentHashMap<>();
 
 	static void clear() {
 		for (List<ITexture> list : CACHED_SPRITES.values()) {

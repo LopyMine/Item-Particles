@@ -1,13 +1,12 @@
 package net.lopymine.itp.client;
 
-import net.lopymine.itp.config.ItemParticlesConfig;
-import net.lopymine.itp.manager.ItemParticleManager;
-import net.lopymine.mossylib.utils.ArgbUtils;
-import org.joml.Vector3fc;
-//? if >=1.21.11 {
+import java.util.List;
 import net.lopymine.itp.utils.GameRendererUtils;
-import net.minecraft.gizmos.Gizmos;
+import net.lopymine.mossylib.utils.ArgbUtils;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+//? if >=1.21.11 {
+import net.minecraft.gizmos.Gizmos;
 //?} else {
 /*import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -16,20 +15,14 @@ import net.minecraft.client.renderer.debug.DebugRenderer;
 
 public class ItemParticlesDebugRenderer {
 
-	private static final int ITEM_TEXEL_COLOR = ArgbUtils.getArgb(255, 255, 255, 255);
-	private static final int USED_TEXEL_COLOR = ArgbUtils.getArgb(255, 255, 0, 255);
-
-	private static final float ITEM_TEXEL_SIZE = 10.0F;
-	private static final float USED_TEXEL_SIZE = 15.0F;
-
-	//? if <1.21.11 {
-	/*private static final float POINT_SIZE_TO_BLOCKS = 1.0F / 2000.0F;
-	*///?}
+	public static final int AREA_POINT_COLOR = ArgbUtils.getArgb(230, 255, 255, 255);
+	public static final int LAST_POINT_COLOR = ArgbUtils.getArgb(255, 255, 221, 0);
+	public static final int POINT_OUTLINE_COLOR = ArgbUtils.getArgb(192, 0, 0, 0);
 
 	private ItemParticlesDebugRenderer() { }
 
 	public static boolean isEnabled() {
-		return ItemParticlesConfig.getInstance().getMainConfig().isDebugModeEnabled();
+		return SpawnPointsDebug.isEnabled();
 	}
 
 	//? if >=1.21.11 {
@@ -38,8 +31,10 @@ public class ItemParticlesDebugRenderer {
 			return;
 		}
 
+		float areaPointSize = 4.0F;
+		float lastPointSize = 9.0F;
 		Vec3 camera = GameRendererUtils.getPosition(GameRendererUtils.getMainCamera());
-		visitTexels((texel, color, size) -> Gizmos.point(camera.add(texel.x(), texel.y(), texel.z()), color, size));
+		visitPoints(camera, (point, last) -> Gizmos.point(point, last ? LAST_POINT_COLOR : AREA_POINT_COLOR, last ? lastPointSize : areaPointSize));
 	}
 	//?} else {
 	/*public static void render(PoseStack poseStack, MultiBufferSource bufferSource) {
@@ -47,21 +42,22 @@ public class ItemParticlesDebugRenderer {
 			return;
 		}
 
-		visitTexels((texel, color, size) -> renderPoint(poseStack, bufferSource, texel, color, size));
+		float areaPointRadius = 0.004F;
+		float lastPointRadius = 0.009F;
+		Vec3 camera = GameRendererUtils.getPosition(GameRendererUtils.getMainCamera());
+		visitPoints(camera, (point, last) -> renderPoint(poseStack, bufferSource, point.subtract(camera), last ? LAST_POINT_COLOR : AREA_POINT_COLOR, last ? lastPointRadius : areaPointRadius));
 	}
 
-	private static void renderPoint(PoseStack poseStack, MultiBufferSource bufferSource, Vector3fc texel, int color, float size) {
-		float radius = size * POINT_SIZE_TO_BLOCKS;
-
+	private static void renderPoint(PoseStack poseStack, MultiBufferSource bufferSource, Vec3 point, int color, float radius) {
 		DebugRenderer.renderFilledBox(
 				poseStack,
 				bufferSource,
-				texel.x() - radius,
-				texel.y() - radius,
-				texel.z() - radius,
-				texel.x() + radius,
-				texel.y() + radius,
-				texel.z() + radius,
+				point.x() - radius,
+				point.y() - radius,
+				point.z() - radius,
+				point.x() + radius,
+				point.y() + radius,
+				point.z() + radius,
 				ArgbUtils.getRed(color) / 255.0F,
 				ArgbUtils.getGreen(color) / 255.0F,
 				ArgbUtils.getBlue(color) / 255.0F,
@@ -70,21 +66,34 @@ public class ItemParticlesDebugRenderer {
 	}
 	*///?}
 
-	private static void visitTexels(TexelVisitor visitor) {
-		ItemParticleManager manager = ItemParticleManager.getInstance();
+	private static void visitPoints(Vec3 camera, PointVisitor visitor) {
+		SpawnPointsDebug.PointsVisitor entryVisitor = (points, lastPoint) -> visitEntry(camera, points, lastPoint, visitor);
+		SpawnPointsDebug.forEachVisible(false, entryVisitor);
+	}
 
-		for (Vector3fc texel : manager.getDebugItemTexels()) {
-			visitor.visit(texel, ITEM_TEXEL_COLOR, ITEM_TEXEL_SIZE);
+	private static void visitEntry(Vec3 camera, List<Vec3> points, @Nullable Vec3 lastPoint, PointVisitor visitor) {
+		for (Vec3 point : points) {
+			visitor.visit(towardsCamera(point, camera), false);
 		}
-		for (Vector3fc texel : manager.getDebugUsedTexels()) {
-			visitor.visit(texel, USED_TEXEL_COLOR, USED_TEXEL_SIZE);
+		if (lastPoint != null) {
+			visitor.visit(towardsCamera(lastPoint, camera), true);
 		}
 	}
 
-	@FunctionalInterface
-	private interface TexelVisitor {
+	private static Vec3 towardsCamera(Vec3 point, Vec3 camera) {
+		double depthBias = 0.004D;
+		Vec3 direction = camera.subtract(point);
+		double length = direction.length();
+		if (length < depthBias) {
+			return point;
+		}
+		return point.add(direction.scale(depthBias / length));
+	}
 
-		void visit(Vector3fc texel, int color, float size);
+	@FunctionalInterface
+	private interface PointVisitor {
+
+		void visit(Vec3 point, boolean last);
 
 	}
 }

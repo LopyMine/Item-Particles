@@ -5,6 +5,8 @@ import java.util.*;
 import lombok.Getter;
 import net.lopymine.itp.ItemParticles;
 import net.lopymine.itp.client.ItemParticlesClient;
+import net.lopymine.itp.config.particle.ParticleConfig;
+import net.lopymine.itp.resourcepack.manager.ParticlesConfigsManager;
 import net.lopymine.itp.resourcepack.manager.AbstractConfigsManager;
 import net.lopymine.mossylib.logger.MossyLogger;
 import net.minecraft.resources.Identifier;
@@ -15,13 +17,11 @@ public class FamilyParticlesConfigManager extends AbstractConfigsManager<FamilyP
 
 	public static final String FOLDER_NAME = "families";
 	public static final String LEGACY_FOLDER_NAME = "ifamilies";
-	public static final Set<Identifier> FALLBACK_CONFIG_IDS = Set.of(
-			ItemParticles.id("%s/%s/fallback/standard.json".formatted(ItemParticles.MOD_ID, FOLDER_NAME)),
-			ItemParticles.id("%s/%s/fallback/standard.json5".formatted(ItemParticles.MOD_ID, FOLDER_NAME))
-	);
+	public static final Identifier FALLBACK_CONFIG_ID = ItemParticles.id("%s/%s/fallback/standard".formatted(ItemParticles.MOD_ID, FOLDER_NAME));
 	private static final FamilyParticlesConfigManager INSTANCE = new FamilyParticlesConfigManager();
 	private final Map<Identifier, FamilyParticleConfig> registeredConfigsMap = new HashMap<>();
 	private final List<FamilyParticleConfig> registeredConfigs = new ArrayList<>();
+	private final Set<String> legacyPacks = new LinkedHashSet<>();
 
 	public static FamilyParticlesConfigManager getInstance() {
 		return INSTANCE;
@@ -65,21 +65,49 @@ public class FamilyParticlesConfigManager extends AbstractConfigsManager<FamilyP
 	}
 
 	@Override
+	protected void register(LoadedConfig<FamilyParticleConfig> config) {
+		super.register(config);
+		if (config.config().isLegacy()) {
+			this.legacyPacks.add(config.sourcePackId());
+		}
+	}
+
+	@Override
 	public void reload() {
 		this.registeredConfigsMap.clear();
 		this.registeredConfigs.clear();
+		this.legacyPacks.clear();
 		super.reload();
 		this.getFallbackConfig();
 		this.registeredConfigs.sort(Comparator.comparingInt(FamilyParticleConfig::getPriority).reversed());
+		this.registeredConfigs.forEach(this::resolveParticles);
+
+		if (!this.legacyPacks.isEmpty()) {
+			this.getLogger().warn("Found particle families in the old format, they were converted while loading, but the old format will be removed in the next major version. Open them in the in-game editor and save, or rewrite them by hand. Packs: {}", String.join(", ", this.legacyPacks));
+		}
+	}
+
+	private void resolveParticles(FamilyParticleConfig config) {
+		for (FamilyParticle particle : config.getParticles()) {
+			Identifier parentId = particle.getCopyVisualFrom();
+			ParticleConfig parent = null;
+			if (parentId != null) {
+				List<ParticleConfig> parents = ParticlesConfigsManager.REGISTERED_CONFIGS.get(ParticlesConfigsManager.getParticleConfigId(parentId));
+				if (parents == null || parents.isEmpty()) {
+					this.getLogger().error("Particle family \"{}\" copies visuals from \"{}\", but there is no such particle config, so this particle will be skipped!", config.getLocation(), parentId);
+					particle.setResolved(null);
+					continue;
+				}
+				parent = parents.get(0);
+			}
+			particle.setResolved(particle.resolve(parent));
+		}
 	}
 
 	@NotNull
 	public FamilyParticleConfig getFallbackConfig() {
-		for (Identifier id : FALLBACK_CONFIG_IDS) {
-			FamilyParticleConfig fallbacks = this.registeredConfigsMap.get(id);
-			if (fallbacks == null) {
-				continue;
-			}
+		FamilyParticleConfig fallbacks = this.registeredConfigsMap.get(FALLBACK_CONFIG_ID);
+		if (fallbacks != null) {
 			return fallbacks;
 		}
 		throw new IllegalArgumentException("Failed to find fallback family config for Item Particles!");

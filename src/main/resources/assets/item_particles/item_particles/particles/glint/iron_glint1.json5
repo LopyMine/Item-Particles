@@ -309,7 +309,10 @@
 		
 		{
 			"item": "minecraft:iron_spear",
-			"spawn_area": "2d/iron_spear_glint.png",
+			"spawn_area": {
+				"minecraft:item/iron_spear_in_hand": "2d/iron_spear_glint.png",
+				"minecraft:item/iron_spear": "2d/iron_spear_glint0.png"
+			},
 			"spawn_count": [0, 2],
 			"spawn_frequency": [10, 40],
 			"speed_coefficient": 0.1,

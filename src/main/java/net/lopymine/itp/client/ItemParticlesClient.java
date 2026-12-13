@@ -13,6 +13,10 @@ import net.minecraft.sounds.SoundEvents;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.helpers.MessageFormatter;
 
+//? if >=26.4 {
+/*import net.minecraft.core.Holder;
+*///?}
+
 public class ItemParticlesClient {
 
 	@Nullable
@@ -72,7 +76,11 @@ public class ItemParticlesClient {
 		/*chat.addMessage(message);
 		 *///?}
 
+		//? if >=26.4 {
+		/*Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.EXPERIENCE_ORB_PICKUP), 1.0F, 1.5F));
+		*///?} else {
 		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0F, 1.5F));
+		//?}
 
 		if (!MossyLoader.isDevelopmentEnvironment()) {
 			ItemParticlesConfig.getInstance().setSentNoticeMessage(true);

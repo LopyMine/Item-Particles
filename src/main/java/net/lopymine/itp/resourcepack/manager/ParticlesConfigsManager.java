@@ -14,45 +14,51 @@ import net.lopymine.itp.client.ItemParticlesClient;
 import net.lopymine.itp.config.ItemParticlesConfig;
 import net.lopymine.itp.config.misc.CachedItem;
 import net.lopymine.itp.config.particle.*;
-import net.lopymine.itp.element.predicate.nbt.NbtNodeMatch;
+import net.lopymine.itp.config.particle.PaletteTextures.PaletteSource;
 import net.lopymine.itp.element.spawner.*;
 import net.lopymine.itp.element.texture.*;
 import net.lopymine.itp.element.texture.provider.ITextureProvider;
 import net.lopymine.itp.family.*;
-import net.lopymine.itp.family.FamilyParticleData.GeneratedTextures;
 import net.lopymine.itp.family.atlas.AtlasSprite;
 import net.lopymine.itp.family.atlas.manager.*;
 import net.lopymine.itp.family.cache.*;
 import net.lopymine.itp.family.generation.*;
+import net.lopymine.itp.family.generation.TextureGenerationManager.GeneratedTextures;
 import net.lopymine.itp.family.generation.batch.*;
 import net.lopymine.itp.manager.ItemParticleManager;
-import net.lopymine.itp.utils.ArgbUtils2;
-import net.lopymine.itp.utils.iac.RenderedItemImage;
+import net.lopymine.itp.utils.iac.*;
 import net.lopymine.mossylib.logger.MossyLogger;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.*;
 import net.minecraft.resources.*;
 import net.minecraft.tags.TagKey;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.*;
 import org.jetbrains.annotations.*;
 
 public class ParticlesConfigsManager extends AbstractConfigsManager<ParticleConfig> {
 
+	public static final String FOLDER_NAME = ItemParticlesAtlasManager.FOLDER_ID.getPath();
+	public static final String LEGACY_FOLDER_NAME = ItemParticlesAtlasManager.LEGACY_FOLDER_ID.getPath();
+
 	public static final Map<Identifier, List<ParticleConfig>> REGISTERED_CONFIGS = new HashMap<>();
-	public static final ParticleTexturesData EMPTY_PARTICLES_TEXTURES_DATA = new ParticleTexturesData(new GeneratedTextures(new ArrayList<>(), new ArrayList<>()), null);
 	private static final Map<Item, List<IParticleSpawner>> PER_ITEM_PARTICLE_SPAWNERS = new IdentityHashMap<>();
 	private static final Map<TagKey<Item>, List<IParticleSpawner>> PER_TAG_PARTICLE_SPAWNERS = new HashMap<>();
 	private static final AtomicInteger VERSION = new AtomicInteger(0);
 	private static final ParticlesConfigsManager INSTANCE = new ParticlesConfigsManager();
 	public static ReloadInfo RELOAD_INFO = new ReloadInfo();
 	private static volatile Map<Item, List<IParticleSpawner>> COMBINED_MAP = new IdentityHashMap<>();
+	private static volatile GlobalParticleSpawners GLOBAL_PARTICLE_SPAWNERS = new GlobalParticleSpawners();
+	private static GlobalParticleSpawners PENDING_GLOBAL_PARTICLE_SPAWNERS = new GlobalParticleSpawners();
 
 	private ParticlesConfigsManager() {
 	}
 
 	public static ParticlesConfigsManager getInstance() {
 		return INSTANCE;
+	}
+
+	public static int getVersion() {
+		return VERSION.get();
 	}
 
 	public static void updateCombinedMap() {
@@ -246,40 +252,79 @@ public class ParticlesConfigsManager extends AbstractConfigsManager<ParticleConf
 		}
 		plan.putResolvedFamilyConfigs(item, configs);
 
-		boolean cached = FamilyParticlesAtlasCacheManager.getOrLoadItemTextures(itemId) != null;
-		BucketItem bucketItem = getFluidBucket(configs, item, cached);
-		if (bucketItem != null) {
-			requests.add(new ItemRenderRequest(itemId, item, bucketItem));
+		FamilyParticleConfig family = findFamily(configs);
+		if (family == null) {
+			return;
 		}
 
-		if (!cached && needsItemRender(configs, item)) {
+		List<Identifier> cachedTextures = FamilyParticlesAtlasCacheManager.getOrLoadItemTextures(itemId);
+		BucketItem bucket = null;
+		boolean needsItem = false;
+		List<FamilyParticle> particles = family.getParticles();
+		for (int i = 0; i < particles.size(); i++) {
+			FamilyParticle particle = particles.get(i);
+			ParticleConfig resolved = particle.getResolved();
+			if (resolved == null) {
+				continue;
+			}
+			PaletteTextures palette = getGeneratingPalette(resolved);
+			if (palette != null) {
+				BucketItem particleBucket = ItemRenderingManager.resolveBucket(item, palette.getPaletteFrom());
+				if (particleBucket != null) {
+					bucket = particleBucket;
+				} else if (!hasCachedTextures(cachedTextures, itemId, palette)) {
+					needsItem = true;
+				}
+			}
+			if (particle.getBasicHolder().getSpawnArea().containsAuto() && FamilyParticlesSpawnAreasCacheManager.load(getAutoAreaKey(itemId, i)) == null) {
+				needsItem = true;
+			}
+		}
+
+		if (bucket != null) {
+			requests.add(new ItemRenderRequest(itemId, item, bucket));
+		}
+		if (needsItem) {
 			requests.add(new ItemRenderRequest(itemId, item, null));
 		}
 	}
 
 	@Nullable
-	private static BucketItem getFluidBucket(List<FamilyParticleConfig> configs, Item item, boolean cached) {
-		return streamParticles(configs)
-				.filter((particle) -> cached || particle.canGenerateTextures())
-				.map((particle) -> ItemRenderingManager.resolveBucket(item, particle.getTextureExtractMode()))
-				.filter(Objects::nonNull)
-				.findFirst()
-				.orElse(null);
+	private static FamilyParticleConfig findFamily(List<FamilyParticleConfig> configs) {
+		for (FamilyParticleConfig config : configs) {
+			for (FamilyParticle particle : config.getParticles()) {
+				if (particle.getResolved() != null) {
+					return config;
+				}
+			}
+		}
+		return null;
 	}
 
-	private static boolean needsItemRender(List<FamilyParticleConfig> configs, Item item) {
-		return streamParticles(configs)
-				.filter(FamilyParticleData::canGenerateTextures)
-				.anyMatch((particle) -> ItemRenderingManager.resolveBucket(item, particle.getTextureExtractMode()) == null);
+	@Nullable
+	private static PaletteTextures getGeneratingPalette(ParticleConfig config) {
+		PaletteTextures palette = config.getPalette();
+		return palette != null && palette.canGenerate() ? palette : null;
 	}
 
-	private static Stream<FamilyParticleData> streamParticles(List<FamilyParticleConfig> configs) {
-		return configs.stream().flatMap((config) -> config.getParticles().stream());
+	private static List<Identifier> getExpectedTextures(Identifier itemId, PaletteTextures palette) {
+		List<Identifier> textures = new ArrayList<>();
+		for (Identifier template : palette.getTemplates()) {
+			textures.add(FamilyParticlesAtlasSpriteManager.unwrapIdForAtlasSprite(template.withPrefix(itemId.getPath() + "/")));
+		}
+		return textures;
+	}
+
+	private static boolean hasCachedTextures(@Nullable List<Identifier> cachedTextures, Identifier itemId, PaletteTextures palette) {
+		return cachedTextures != null && cachedTextures.containsAll(getExpectedTextures(itemId, palette));
+	}
+
+	private static Identifier getAutoAreaKey(Identifier itemId, int index) {
+		return itemId.withPath("%s/particle_%s".formatted(itemId.getPath(), index));
 	}
 
 	@SuppressWarnings("deprecation")
 	private static void linkSpawners(Identifier itemId, Item item, ReloadData reloadData, FamilyLinkCache cache, boolean debug) {
-		// debug -> all to family
 		if (debug) {
 			List<IParticleSpawner> familySpawners = extractFamilySpawners(itemId, item, cache);
 			if (familySpawners != null) {
@@ -290,14 +335,12 @@ public class ParticlesConfigsManager extends AbstractConfigsManager<ParticleConf
 
 		List<IParticleSpawner> spawners = new ArrayList<>();
 
-		// resource packs
 		List<IParticleSpawner> specificSpawners = PER_ITEM_PARTICLE_SPAWNERS.get(item);
-		boolean bl = specificSpawners != null && !specificSpawners.isEmpty();
-		if (bl) {
+		boolean hasSpecificSpawners = specificSpawners != null && !specificSpawners.isEmpty();
+		if (hasSpecificSpawners) {
 			spawners.addAll(specificSpawners);
 		}
 
-		// tags
 		spawners.addAll(item.builtInRegistryHolder()
 				.tags()
 				.map(PER_TAG_PARTICLE_SPAWNERS::get)
@@ -307,219 +350,218 @@ public class ParticlesConfigsManager extends AbstractConfigsManager<ParticleConf
 
 		reloadData.getSpawners().put(item, spawners);
 
-		// family
-		if (!itemId.getNamespace().equals("minecraft") && !bl) {
-			List<IParticleSpawner> familyParticles = extractFamilySpawners(itemId, item, cache);
-			if (familyParticles != null) {
-				reloadData.getFamilySpawners().put(item, familyParticles);
+		if (!itemId.getNamespace().equals("minecraft") && !hasSpecificSpawners) {
+			List<IParticleSpawner> familySpawners = extractFamilySpawners(itemId, item, cache);
+			if (familySpawners != null) {
+				reloadData.getFamilySpawners().put(item, familySpawners);
 			}
 		}
 	}
 
 	@Nullable
 	private static List<IParticleSpawner> extractFamilySpawners(Identifier itemId, Item item, FamilyLinkCache cache) {
-		List<FamilyParticleConfig> family = cache.getResolvedFamilyConfigs(item);
-		if (family.isEmpty()) {
+		FamilyParticleConfig family = findFamily(cache.getResolvedFamilyConfigs(item));
+		if (family == null) {
 			return null;
 		}
 
-		for (FamilyParticleConfig config : family) {
-			ArrayList<FamilyParticleData> particles = config.getParticles();
-			if (particles.isEmpty()) {
-				getInstance().getLogger().error("There are no particles in \"{}\" family! Skipping it for item \"{}\"", config.getLocation(), itemId);
+		List<IParticleSpawner> spawners = new ArrayList<>();
+		List<FamilyParticle> particles = family.getParticles();
+		for (int i = 0; i < particles.size(); i++) {
+			FamilyParticle particle = particles.get(i);
+			ParticleConfig resolved = particle.getResolved();
+			if (resolved == null) {
 				continue;
 			}
 
-			List<IParticleSpawner> list = new ArrayList<>();
+			ParticleConfig config = resolved.copy();
+			config.setPalette(null);
 
-			for (FamilyParticleData particleData : particles) {
-				Identifier id = ItemParticles.id("%s/%s.json".formatted(getInstance().getFolderPath(), particleData.getId().getPath()));
-				List<ParticleConfig> configs = REGISTERED_CONFIGS.get(id);
-				if (configs == null || configs.isEmpty()) {
-					getInstance().getLogger().error("Failed to find config from \"%s\" for family config from \"%s\"!".formatted(id.getPath(), config.getLocation()));
-					continue;
-				}
-
-				ParticleTexturesData particleTexturesData = getParticleTexturesData(itemId, item, particleData, cache);
-				if (particleTexturesData == null) {
-					continue;
-				}
-
-				AdvancedSpawnAreas particleSpawnAreas = getParticleSpawnPos(itemId, particleTexturesData);
-				if ((particleSpawnAreas == null || particleSpawnAreas.isEmpty()) && particleData.getSpawnAreaFallback() != AdvancedSpawnAreas.EMPTY) {
-					particleSpawnAreas = particleData.getSpawnAreaFallback();
-				}
-
-				for (ParticleConfig particleConfig : configs) {
-					ParticleConfig copy = particleConfig.copy();
-
-					ArrayList<ITexture> textures = particleTexturesData.generatedTextures().textures();
-					if (!textures.isEmpty() && copy.getTextures().isEmpty()) {
-						copy.setTextures(textures);
-					}
-
-					ParticleHolder familyHolder = new ParticleHolder(
-							"Family/UnknownParticle@" + RandomSource.create().nextIntBetweenInclusive(0, 100000),
-							Either.left(new CachedItem(item)),
-							NbtNodeMatch.ANY,
-							new HashSet<>(),
-							particleSpawnAreas,
-							particleData.getSpawnCount(),
-							particleData.getSpawnFrequency(),
-							particleData.getColorProvider(),
-							particleData.getSpeedCoefficient()
-					);
-					ParticleSpawner spawner = familyHolder.createSpawner(copy::createParticle);
-					spawner.setSource("%s (%s)".formatted(config.getLocation(), id));
-					list.add(spawner);
+			RenderedItemImage image = null;
+			List<Integer> colors = null;
+			PaletteTextures palette = getGeneratingPalette(resolved);
+			if (palette != null) {
+				GeneratedParticleTextures generated = generateTextures(itemId, item, palette, cache);
+				if (generated != null) {
+					config.setTextures(generated.textures());
+					colors = generated.colors();
+					image = generated.image();
 				}
 			}
 
-			if (list.isEmpty()) {
-				continue;
-			}
+			ParticleSpawnAreaId areaId = particle.getBasicHolder().getSpawnArea();
+			IParticleSpawnArea autoArea = areaId.containsAuto() ? getAutoArea(itemId, item, i, image, colors, config.getTextures(), cache) : null;
 
-			return list;
+			String name = "Family/%s/%s".formatted(family.getLocation(), i);
+			ParticleSpawner spawner = particle.getBasicHolder().toHolder(name, item, ParticleSpawnAreaId.built(areaId.build(autoArea))).createSpawner(config::createParticle);
+			spawner.setSource("%s (%s)".formatted(family.getLocation(), i));
+			spawners.add(spawner);
 		}
 
-		return null;
+		return spawners.isEmpty() ? null : spawners;
 	}
 
 	@Nullable
-	private static AdvancedSpawnAreas getParticleSpawnPos(Identifier itemId, ParticleTexturesData data) {
-		List<AdvancedSpawnPos> load = FamilyParticlesSpawnAreasCacheManager.load(itemId);
-		ArrayList<Integer> colors = data.generatedTextures().colors();
-		RenderedItemImage renderedItemImage = data.renderedItemImage();
-
-		if (load == null && colors != null && renderedItemImage != null) {
-			List<AdvancedSpawnPos> pixels = renderedItemImage.getColors().stream().filter((pixel) -> {
-				if (pixel.texture() == null) {
-					return false;
-				}
-				int color = pixel.color();
-				if (ArgbUtils2.getAlpha(color) == 0) {
-					return false;
-				}
-				if (colors.isEmpty()) {
-					return true;
-				}
-				for (Integer c : colors) {
-					int distance = ArgbUtils2.colorDistanceSquared(c, color);
-					if (distance <= 70 * 70) {
-						return true;
-					}
-				}
-				return false;
-			}).map((pixel) -> new AdvancedSpawnPos(pixel.texture(), pixel.x(), pixel.y())).toList();
-
-			Map<Identifier, AdvancedSpawnAreaId> map2 = convertPixelsToAreasMap(pixels);
-			FamilyParticlesSpawnAreasCacheManager.add(itemId, pixels);
-			return new AdvancedSpawnAreas(map2);
-		}
-		if (load != null) {
+	private static GeneratedParticleTextures generateTextures(Identifier itemId, Item item, PaletteTextures palette, FamilyLinkCache cache) {
+		RenderedItemImages images = cache.getImages();
+		List<Identifier> cachedTextures = FamilyParticlesAtlasCacheManager.getOrLoadItemTextures(itemId);
+		if (hasCachedTextures(cachedTextures, itemId, palette)) {
 			if (ItemParticlesConfig.getInstance().getMainConfig().isDebugModeEnabled()) {
-				ItemParticlesClient.LOGGER.info("Found cached spawn area for {}", itemId);
+				ItemParticlesClient.LOGGER.info("Found cached textures for {}", itemId);
 			}
-			return new AdvancedSpawnAreas(convertPixelsToAreasMap(load));
-		}
-		return null;
-	}
-
-	private static @NonNull Map<Identifier, AdvancedSpawnAreaId> convertPixelsToAreasMap(List<AdvancedSpawnPos> pixels) {
-		Map<Identifier, List<AdvancedSpawnPos>> map = new HashMap<>();
-		for (AdvancedSpawnPos pixel : pixels) {
-			if (pixel.texture() == null) {
-				continue;
-			}
-			map.computeIfAbsent(pixel.texture(), (key) -> new ArrayList<>()).add(pixel);
-		}
-
-		Map<Identifier, AdvancedSpawnAreaId> map2 = new HashMap<>();
-		for (Entry<Identifier, List<AdvancedSpawnPos>> entry : map.entrySet()) {
-			AdvancedSpawnArea area = new AdvancedSpawnArea(entry.getValue().toArray(new AdvancedSpawnPos[0]));
-			AdvancedSpawnAreaId id = new AdvancedSpawnAreaId(null, null);
-			id.setArea(area);
-			id.setInitialized(true);
-
-			map2.put(AdvancedSpawnAreaId.getValidatedBaseTexture(entry.getKey()), id);
-		}
-		return map2;
-	}
-
-	@Nullable
-	private static ParticleTexturesData getParticleTexturesData(Identifier itemId, Item item, FamilyParticleData particleData, FamilyLinkCache cache) {
-		List<Identifier> cachedItemTextures = FamilyParticlesAtlasCacheManager.getOrLoadItemTextures(itemId);
-		RenderedItemImages extractedItemImages = cache.getImages();
-
-		if (cachedItemTextures == null) {
-			RenderedItemImage renderedItemImage = extractedItemImages.get(item, particleData.getTextureExtractMode());
-			if (!particleData.canGenerateTextures() && renderedItemImage == null) {
-				return EMPTY_PARTICLES_TEXTURES_DATA;
-			}
-			if (ItemParticlesConfig.getInstance().getMainConfig().isDebugModeEnabled()) {
-				ItemParticlesClient.LOGGER.info("[1] Generating textures for {}", itemId);
-			}
-			RenderedItemImage image = Optional.ofNullable(renderedItemImage).orElseGet(
-					() -> ItemRenderingManager.renderItemImage(item, itemId, particleData.getTextureExtractMode())
-			);
-			if (image == null) {
-				return null;
-			}
-			GeneratedTextures generatedTextures = particleData.generateFamilyTextures(image, itemId, item);
-			return new ParticleTexturesData(generatedTextures, image);
-		} else {
-			if (ItemParticlesConfig.getInstance().getMainConfig().isDebugModeEnabled()) {
-				ItemParticlesClient.LOGGER.info("[2] Found cached textures for {}", itemId);
-			}
-
-			RenderedItemImage extractedFluid = extractedItemImages.getFluid(item);
-			RenderedItemImage specialRenderedItemImage = extractedFluid != null
-					?
-					extractedFluid
-					:
-					ItemRenderingManager.renderItemImageIfSpecial(itemId, item, particleData.getTextureExtractMode());
-
-			ArrayList<ITexture> textures = new ArrayList<>();
-			cachedItemTextures.sort(Comparator.comparingInt(ParticlesConfigsManager::getTextureNumber)); // bruh
-
+			RenderedItemImage fluid = images.getFluid(item);
+			RenderedItemImage special = fluid != null ? fluid : ItemRenderingManager.renderItemImageIfSpecial(itemId, item, palette.getPaletteFrom());
 			FamilyParticlesAtlasManager manager = FamilyParticlesAtlasManager.getOrCreate(itemId.getNamespace());
 
-			for (Identifier cachedTexture : cachedItemTextures) {
-				ColoredAtlasTexture directTexture = new ColoredAtlasTexture(
-						cachedTexture,
-						manager.getAtlasId(),
-						(c) -> specialRenderedItemImage == null ? c : specialRenderedItemImage.getColor(c)
-				);
-				textures.add(directTexture);
+			ArrayList<ITexture> textures = new ArrayList<>();
+			for (Identifier texture : getExpectedTextures(itemId, palette)) {
+				textures.add(new ColoredAtlasTexture(texture, manager.getAtlasId(), (color) -> special == null ? color : special.getColor(color)));
 			}
-			GeneratedTextures generatedTextures = new GeneratedTextures(textures, new ArrayList<>());
-			return new ParticleTexturesData(generatedTextures, null);
+			return new GeneratedParticleTextures(textures, List.of(), null);
 		}
+
+		if (ItemParticlesConfig.getInstance().getMainConfig().isDebugModeEnabled()) {
+			ItemParticlesClient.LOGGER.info("Generating textures for {}", itemId);
+		}
+		RenderedItemImage image = images.get(item, palette.getPaletteFrom());
+		if (image == null) {
+			image = ItemRenderingManager.renderItemImage(item, itemId, palette.getPaletteFrom());
+		}
+		if (image == null) {
+			return null;
+		}
+		GeneratedTextures generated = TextureGenerationManager.generateWithReplace(image, itemId, item, palette.getTemplates(), palette.getPaletteMatching());
+		return new GeneratedParticleTextures(generated.textures(), generated.colors() == null ? List.of() : generated.colors(), image);
 	}
 
-	private static int getTextureNumber(Identifier id1) {
-		String path = id1.getPath();
-		String order = path.substring(path.lastIndexOf("_") + 1).replace(".png", "");
-		try {
-			return Integer.parseInt(order);
-		} catch (NumberFormatException e) {
-			return Integer.MAX_VALUE;
+	private static IParticleSpawnArea getAutoArea(Identifier itemId, Item item, int index, @Nullable RenderedItemImage image, @Nullable List<Integer> colors, List<ITexture> textures, FamilyLinkCache cache) {
+		Identifier key = getAutoAreaKey(itemId, index);
+		List<AdvancedSpawnPos> cached = FamilyParticlesSpawnAreasCacheManager.load(key);
+		if (cached != null) {
+			if (ItemParticlesConfig.getInstance().getMainConfig().isDebugModeEnabled()) {
+				ItemParticlesClient.LOGGER.info("Found cached spawn area for {}", key);
+			}
+			return TextureSpawnArea.fromPixels(cached);
 		}
+
+		boolean fluid = image instanceof RenderedFluidImage;
+		RenderedItemImage source = image != null && !fluid ? image : cache.getImages().get(item, PaletteSource.ITEM);
+		if (source == null) {
+			source = ItemRenderingManager.renderItemImage(item, itemId, PaletteSource.ITEM);
+		}
+		if (source == null) {
+			return TextureSpawnArea.EMPTY;
+		}
+
+		List<Integer> areaColors = colors != null && !colors.isEmpty() ? colors : FamilySpawnAreas.getAverageColors(textures);
+		if (fluid) {
+			areaColors = areaColors.stream().map(image::getColor).toList();
+		}
+		List<AdvancedSpawnPos> pixels = FamilySpawnAreas.read(source.getColors(), areaColors);
+		FamilyParticlesSpawnAreasCacheManager.add(key, pixels);
+		return TextureSpawnArea.fromPixels(pixels);
 	}
 
-	@Nullable
-	public static List<IParticleSpawner> getSpawnersForItem(Item item) {
-		return COMBINED_MAP.get(item);
+	private record GeneratedParticleTextures(ArrayList<ITexture> textures, List<Integer> colors, @Nullable RenderedItemImage image) {
+
+	}
+
+	public static Identifier getParticleConfigId(Identifier particleId) {
+		String namespace = particleId.getNamespace().equals("minecraft") ? ItemParticles.MOD_ID : particleId.getNamespace();
+		String folderPath = getInstance().getFolderPath();
+		if (particleId.getPath().startsWith(folderPath + "/")) {
+			return ItemParticles.id(namespace, particleId.getPath());
+		}
+		return ItemParticles.id(namespace, "%s/%s".formatted(folderPath, particleId.getPath()));
+	}
+
+	@Override
+	protected int registerConfigs(List<LoadedConfig<ParticleConfig>> configs) {
+		Map<Identifier, LoadedConfig<ParticleConfig>> configsById = new HashMap<>();
+		for (LoadedConfig<ParticleConfig> config : configs) {
+			configsById.put(config.id(), config);
+		}
+
+		Set<Identifier> resolvedConfigs = new HashSet<>();
+		Set<Identifier> failedConfigs = new HashSet<>();
+
+		int registeredConfigs = 0;
+		for (LoadedConfig<ParticleConfig> config : configs) {
+			if (this.resolveVisualInheritance(config, configsById, resolvedConfigs, failedConfigs, new LinkedHashSet<>())) {
+				this.register(config);
+				registeredConfigs++;
+			}
+		}
+
+		return registeredConfigs;
+	}
+
+	private boolean resolveVisualInheritance(LoadedConfig<ParticleConfig> config, Map<Identifier, LoadedConfig<ParticleConfig>> configsById, Set<Identifier> resolvedConfigs, Set<Identifier> failedConfigs, Set<Identifier> chain) {
+		Identifier id = config.id();
+		if (failedConfigs.contains(id)) {
+			return false;
+		}
+		if (resolvedConfigs.contains(id)) {
+			return true;
+		}
+
+		Identifier reference = config.config().getCopyVisualFrom();
+		if (reference == null) {
+			resolvedConfigs.add(id);
+			return true;
+		}
+
+		if (!chain.add(id)) {
+			this.getLogger().error("Found a \"copy_visual_from\" cycle at \"{}\", this config will not be loaded! Chain: {}", id, chain);
+			failedConfigs.add(id);
+			return false;
+		}
+
+		Identifier parentId = getParticleConfigId(reference);
+		LoadedConfig<ParticleConfig> parent = configsById.get(parentId);
+
+		if (parent == null) {
+			this.getLogger().error("Config \"{}\" copies visuals from \"{}\", but there is no such config, so it will not be loaded!", id, parentId);
+			failedConfigs.add(id);
+			chain.remove(id);
+			return false;
+		}
+
+		if (!this.resolveVisualInheritance(parent, configsById, resolvedConfigs, failedConfigs, chain)) {
+			this.getLogger().error("Config \"{}\" copies visuals from \"{}\", which failed to load, so it will not be loaded!", id, parentId);
+			failedConfigs.add(id);
+			chain.remove(id);
+			return false;
+		}
+
+		config.config().copyVisualFrom(parent.config(), config.keys());
+		chain.remove(id);
+		resolvedConfigs.add(id);
+
+		return true;
+	}
+
+	public static Map<Item, List<IParticleSpawner>> getItemSpawners() {
+		return COMBINED_MAP;
+	}
+
+	public static GlobalParticleSpawners getGlobalSpawners() {
+		return GLOBAL_PARTICLE_SPAWNERS;
+	}
+
+	public static boolean hasOwnSpawners(Item item) {
+		List<IParticleSpawner> spawners = PER_ITEM_PARTICLE_SPAWNERS.get(item);
+		return spawners != null && !spawners.isEmpty();
 	}
 
 	@Override
 	protected String getFolderName() {
-		return ItemParticlesAtlasManager.FOLDER_ID.getPath();
+		return FOLDER_NAME;
 	}
 
 	@Override
 	protected String getLegacyFolderName() {
-		return ItemParticlesAtlasManager.LEGACY_FOLDER_ID.getPath();
+		return LEGACY_FOLDER_NAME;
 	}
 
 	@Override
@@ -546,13 +588,25 @@ public class ParticlesConfigsManager extends AbstractConfigsManager<ParticleConf
 	protected void registerConfig(ParticleConfig config, Identifier id) {
 		REGISTERED_CONFIGS.computeIfAbsent(id, (key) -> new ArrayList<>()).add(config);
 
+		if (config.getPalette() != null && !config.getHolders().isEmpty()) {
+			this.getLogger().warn("Particle config \"{}\" uses \"{}\" textures, but they work only in particle families, so its holders will use the plain textures list!", id, PaletteTextures.TYPE);
+		}
+
 		for (ParticleHolder holder : config.getHolders()) {
+			if (holder.getSpawnArea().containsAuto()) {
+				this.getLogger().warn("Holder \"{}\" from \"{}\" uses \"{}\" spawn area, but it works only in particle families, so its fallback will be used!", holder.getName(), id, ParticleSpawnAreaId.AUTO_KEYWORD);
+			}
 			ParticleSpawner spawner = holder.createSpawner(config::createParticle);
 			spawner.setSource(id.toString());
 			Either<CachedItem, Identifier> itemOrTag = holder.getItemOrTag();
 			itemOrTag.ifLeft((cachedItem) -> {
-				Item item = cachedItem.getItem();
-				registerItemSpawner(item, spawner);
+				if (!cachedItem.isAny()) {
+					registerItemSpawner(cachedItem.getItem(), spawner);
+				} else if (spawner.getSpawnCondition().isAlwaysTrue()) {
+					this.getLogger().warn("Holder \"{}\" from \"{}\" targets any item, but has no NBT conditions, so it will not be applied!", holder.getName(), id);
+				} else {
+					PENDING_GLOBAL_PARTICLE_SPAWNERS.add(spawner);
+				}
 			});
 			itemOrTag.ifRight((tag) -> {
 				TagKey<Item> tagKey = TagKey.create(Registries.ITEM, tag);
@@ -570,7 +624,11 @@ public class ParticlesConfigsManager extends AbstractConfigsManager<ParticleConf
 		PER_ITEM_PARTICLE_SPAWNERS.clear();
 		PER_TAG_PARTICLE_SPAWNERS.clear();
 		TextureGenerationManager.clearTemplates();
+
+		GlobalParticleSpawners globalSpawners = new GlobalParticleSpawners();
+		PENDING_GLOBAL_PARTICLE_SPAWNERS = globalSpawners;
 		super.reload();
+		GLOBAL_PARTICLE_SPAWNERS = globalSpawners;
 	}
 
 	private void registerItemSpawner(Item item, IParticleSpawner spawner) {
@@ -579,11 +637,6 @@ public class ParticlesConfigsManager extends AbstractConfigsManager<ParticleConf
 
 	private void registerItemSpawner(TagKey<Item> item, IParticleSpawner spawner) {
 		PER_TAG_PARTICLE_SPAWNERS.computeIfAbsent(item, (i) -> new ArrayList<>()).add(spawner);
-	}
-
-	public record ParticleTexturesData(@NotNull GeneratedTextures generatedTextures,
-	                                   @Nullable RenderedItemImage renderedItemImage) {
-
 	}
 
 	@Getter

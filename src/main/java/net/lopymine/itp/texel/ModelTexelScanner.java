@@ -7,6 +7,7 @@ import java.lang.Math;
 import java.util.*;
 import net.lopymine.itp.extension.NativeImageExtension;
 import net.lopymine.itp.mixin.*;
+import net.lopymine.itp.utils.MathUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.texture.*;
@@ -17,6 +18,9 @@ import org.joml.*;
 import org.jspecify.annotations.*;
 //? if >=26.3 {
 import net.minecraft.client.resources.model.geometry.ItemQuads;
+//?}
+//? if fabric && >=26.1 {
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.*;
 //?}
 //? if >=26.2 {
 import net.minecraft.client.renderer.gizmos.DrawableGizmoPrimitives.Group;
@@ -197,8 +201,8 @@ public class ModelTexelScanner {
 			float t = (j + 0.5F) / stepsV;
 			for (int i = 0; i < stepsU; i++) {
 				float s = (i + 0.5F) / stepsU;
-				int x = Mth.clamp((int) (bilinear(u0, u1, u2, u3, s, t) * width), 0, width - 1);
-				int y = Mth.clamp((int) (bilinear(v0, v1, v2, v3, s, t) * height), 0, height - 1);
+				int x = MathUtils.clamp((int) (bilinear(u0, u1, u2, u3, s, t) * width), 0, width - 1);
+				int y = MathUtils.clamp((int) (bilinear(v0, v1, v2, v3, s, t) * height), 0, height - 1);
 
 				//? if >=1.21.4 {
 				int color = image.getPixel(x, y);
@@ -433,6 +437,36 @@ public class ModelTexelScanner {
 			this.visitQuads(poseStack, tints, quads);
 		}
 		*///?}
+
+		//? if fabric && >=26.4 {
+		/*@Override
+		public void submitItem(PoseStack poseStack, ItemDisplayContext displayContext, int light, int overlay, int color, int[] tints, ItemQuads quads, Mesh mesh, FoilType foilType) {
+			this.visitQuads(poseStack, tints, quads.all());
+			this.visitMesh(poseStack, tints, mesh);
+		}
+		*///?} elif fabric && >=26.3 {
+		@Override
+		public void submitItem(PoseStack poseStack, ItemDisplayContext displayContext, int light, int overlay, int color, int[] tints, ItemQuads quads, MeshView mesh, FoilType foilType) {
+			this.visitQuads(poseStack, tints, quads.all());
+			this.visitMesh(poseStack, tints, mesh);
+		}
+		//?} elif fabric && >=26.1 {
+		/*@Override
+		public void submitItem(PoseStack poseStack, ItemDisplayContext displayContext, int light, int overlay, int color, int[] tints, List<BakedQuad> quads, MeshView mesh, FoilType foilType) {
+			this.visitQuads(poseStack, tints, quads);
+			this.visitMesh(poseStack, tints, mesh);
+		}
+		*///?}
+
+		//? if fabric && >=26.1 {
+		private void visitMesh(PoseStack poseStack, int[] tints, MeshView mesh) {
+			Matrix4f transform = poseStack.last().pose();
+			mesh.forEach((quad) -> {
+				TextureAtlas atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(quad.atlas().getId());
+				visitBakedQuad(quad.toBakedQuad(atlas.spriteFinder().find(quad)), transform, tints, this.output);
+			});
+		}
+		//?}
 
 		private void visitQuads(PoseStack poseStack, int[] tints, List<BakedQuad> quads) {
 			Matrix4f transform = poseStack.last().pose();
@@ -669,7 +703,6 @@ public class ModelTexelScanner {
 			this.us[this.vertexIndex] = u;
 			this.vs[this.vertexIndex] = v;
 
-			// every textured vertex sets its uv exactly once, so this doubles as the end of a vertex
 			this.nextVertex();
 			return this;
 		}

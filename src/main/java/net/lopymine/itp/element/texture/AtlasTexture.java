@@ -28,8 +28,8 @@ public class AtlasTexture implements ITexture {
 	private Identifier atlas;
 
 	@Nullable
-	private TextureAtlasSprite atlasSprite;
-	private boolean missingSprite;
+	private transient TextureAtlasSprite atlasSprite;
+	private transient boolean missingSprite;
 
 	public AtlasTexture(@Nullable TextureAtlasSprite sprite) {
 		this(null, null);

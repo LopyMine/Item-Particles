@@ -17,9 +17,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.*;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-//? if >=1.21.9 {
+//? if >=1.21.9 && <26.4 {
 import net.minecraft.client.renderer.RenderPipelines;
-//?} else {
+//?} elif <1.21.9 {
 /*import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
 import com.mojang.blaze3d.vertex.VertexFormat.Mode;
@@ -111,7 +111,10 @@ public class ItemParticle extends AbstractItemParticle<ItemParticle> {
 		return this;
 	}
 
-	private Identifier getAtlasId() {
+	public Identifier getAtlasId() {
+		if (this.sprite != null) {
+			return this.sprite.atlasLocation();
+		}
 		return this.getElementTexture() instanceof AtlasTexture atlasTexture
 				? atlasTexture.getAtlas()
 				: ItemParticlesAtlasManager.ATLAS_ID;
@@ -121,7 +124,13 @@ public class ItemParticle extends AbstractItemParticle<ItemParticle> {
 	@Override
 	@NotNull
 	protected Layer getLayer() {
-		return LAYERS_BY_ATLAS.computeIfAbsent(this.getAtlasId(), (id) -> new Layer(true, id, RenderPipelines.TRANSLUCENT_PARTICLE/*? if >=26.3 {*/, RenderPipelines.OIT_PARTICLE/*?}*/));
+		//? if >=26.4 {
+		/*return LAYERS_BY_ATLAS.computeIfAbsent(this.getAtlasId(), (id) -> new Layer(true, id, Layer.TRANSLUCENT.pipelineProvider()));
+		*///?} elif >=26.3 {
+		return LAYERS_BY_ATLAS.computeIfAbsent(this.getAtlasId(), (id) -> new Layer(true, id, RenderPipelines.TRANSLUCENT_PARTICLE, RenderPipelines.OIT_PARTICLE));
+		//?} else {
+		/*return LAYERS_BY_ATLAS.computeIfAbsent(this.getAtlasId(), (id) -> new Layer(true, id, RenderPipelines.TRANSLUCENT_PARTICLE));
+		*///?}
 	}
 	//?} else {
 	/*@Override

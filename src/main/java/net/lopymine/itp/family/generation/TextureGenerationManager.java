@@ -5,7 +5,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import net.lopymine.itp.ItemParticles;
 import net.lopymine.itp.element.texture.*;
-import net.lopymine.itp.family.FamilyParticleData.*;
+import net.lopymine.itp.config.particle.PaletteTextures.PaletteMatching;
 import net.lopymine.itp.family.atlas.manager.*;
 import net.lopymine.itp.family.cache.FamilyParticlesAtlasCacheManager;
 import net.lopymine.itp.utils.NativeImageUtils;
@@ -23,7 +23,7 @@ public class TextureGenerationManager {
 
 	private static final Map<Identifier, Optional<NativeImage>> TEMPLATES = new ConcurrentHashMap<>();
 
-	public static GeneratedTextures generateWithReplace(RenderedItemImage renderedItemImage, Identifier itemId, Item item, ArrayList<Identifier> textures, TextureGenerationMode textureGenerationMode) {
+	public static GeneratedTextures generateWithReplace(RenderedItemImage renderedItemImage, Identifier itemId, Item item, ArrayList<Identifier> textures, PaletteMatching paletteMatching) {
 		if (textures.isEmpty()) {
 			return new GeneratedTextures(new ArrayList<>(), new ArrayList<>());
 		}
@@ -31,7 +31,7 @@ public class TextureGenerationManager {
 		ArrayList<ITexture> list = new ArrayList<>();
 		ArrayList<Integer> colors = new ArrayList<>();
 
-		SourceColors sourceColors = NativeImageUtils.clusterColors(renderedItemImage.getColors(), textureGenerationMode);
+		SourceColors sourceColors = NativeImageUtils.clusterColors(renderedItemImage.getColors(), paletteMatching);
 
 		for (Identifier texture : textures) {
 			try {
@@ -64,7 +64,7 @@ public class TextureGenerationManager {
 	}
 
 	@Nullable
-	private static NativeImage getTemplate(Identifier texture) {
+	public static NativeImage getTemplate(Identifier texture) {
 		Optional<NativeImage> cached = TEMPLATES.get(texture);
 		if (cached != null) {
 			return cached.orElse(null);
@@ -85,4 +85,7 @@ public class TextureGenerationManager {
 		TEMPLATES.clear();
 	}
 
+	public record GeneratedTextures(ArrayList<ITexture> textures, @Nullable ArrayList<Integer> colors) {
+
+	}
 }

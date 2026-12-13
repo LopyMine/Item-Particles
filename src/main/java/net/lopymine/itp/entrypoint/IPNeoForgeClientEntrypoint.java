@@ -23,6 +23,10 @@ import net.minecraft.client.renderer.MultiBufferSource.BufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 ^///?}
+//? if >=1.21.11 {
+import net.lopymine.itp.editor.preview.*;
+import net.neoforged.neoforge.client.event.RegisterPictureInPictureRenderersEvent;
+//?}
 
 @Mod(value = ItemParticles.MOD_ID, dist = Dist.CLIENT)
 public class IPNeoForgeClientEntrypoint {
@@ -38,6 +42,10 @@ public class IPNeoForgeClientEntrypoint {
 		NeoForge.EVENT_BUS.addListener(LevelJoinEvent.class, (event) -> {
 			ParticlesConfigsManager.updateCombinedMap();
 		});
+
+		//? if >=1.21.11 {
+		bus.addListener(RegisterPictureInPictureRenderersEvent.class, (event) -> event.register(ItemPreviewRenderState.class, ItemPreviewRenderer::new));
+		//?}
 
 		//? if >=1.21.11 {
 		NeoForge.EVENT_BUS.addListener(ExtractLevelRenderStateEvent.class, (event) -> ItemParticlesDebugRenderer.emitGizmos());

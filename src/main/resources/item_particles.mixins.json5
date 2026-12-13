@@ -41,6 +41,10 @@
 		/*"ItemRendererMixin",
 		*///?}
 
+		//? if >=1.21.11 {
+		"DeferredTooltipAccessor",
+		//?}
+
 		"ItemFrameRendererMixin",
 		"AtlasLoaderMixin",
 		"MinecraftRenderCallMixin",
@@ -53,6 +57,11 @@
 		"TextureAtlasAccessor",
 		"GameRendererMixin",
 		"ItemEntityRendererMixin",
+		"KeyboardHandlerMixin",
+		//? if >=1.21.11 {
+		"GuiRenderStateAccessor",
+		//?}
+		"yacl.GuiUtilsMixin",
 		"ScreenMixin"
 	],
 	"injectors": {

@@ -3,25 +3,53 @@ package net.lopymine.itp.element.size;
 import com.google.common.base.CaseFormat;
 import com.mojang.serialization.Codec;
 import java.lang.invoke.*;
-import java.lang.reflect.Method;
+import java.lang.reflect.*;
 import java.util.*;
 import java.util.function.Function;
 import lombok.*;
 import net.lopymine.itp.client.ItemParticlesClient;
-
 import net.lopymine.itp.utils.easing.Easing;
 import net.minecraft.util.Mth;
+import org.jetbrains.annotations.Nullable;
 
 @Getter
 @Setter
 @AllArgsConstructor
 public class DynamicSizeInterpolation {
 
+	private static final Map<String, Function<Double, Double>> REGISTERED_INTERPOLATIONS = new LinkedHashMap<>();
 	public static final DynamicSizeInterpolation NO_INTERPOLATION = new DynamicSizeInterpolation("shouldn't be registered", (f) -> 1.0D);
+
 	public static final Function<Double, Double> LINEAR_FUNCTION = (f) -> f;
 	public static final DynamicSizeInterpolation LINEAR_INTERPOLATION = new DynamicSizeInterpolation("linear", LINEAR_FUNCTION);
 	public static final Codec<DynamicSizeInterpolation> CODEC;
-	private static final Map<String, Function<Double, Double>> REGISTERED_INTERPOLATIONS = new HashMap<>();
+
+	private String id;
+	private Function<Double, Double> function;
+
+	private static void register(String id, Function<Double, Double> function) {
+		REGISTERED_INTERPOLATIONS.put(id, function);
+	}
+
+	@Nullable
+	public static DynamicSizeInterpolation find(String id) {
+		if (id.equals(NO_INTERPOLATION.id)) {
+			return NO_INTERPOLATION;
+		}
+
+		Function<Double, Double> function = REGISTERED_INTERPOLATIONS.get(id);
+		return function == null ? null : new DynamicSizeInterpolation(id, function);
+	}
+
+	public static List<DynamicSizeInterpolation> getRegistered() {
+		List<DynamicSizeInterpolation> list = new ArrayList<>();
+		REGISTERED_INTERPOLATIONS.forEach((id, function) -> list.add(new DynamicSizeInterpolation(id, function)));
+		return list;
+	}
+
+	public double getInterpolated(double first, double second, double progress) {
+		return Mth.lerp(this.function.apply(progress), first, second);
+	}
 
 	static {
 		register(LINEAR_INTERPOLATION.id, LINEAR_INTERPOLATION.function);
@@ -55,25 +83,13 @@ public class DynamicSizeInterpolation {
 		}
 
 		CODEC = Codec.STRING.xmap((s) -> {
-			Function<Double, Double> function = REGISTERED_INTERPOLATIONS.get(s);
-			if (function == null) {
+			DynamicSizeInterpolation interpolation = find(s);
+			if (interpolation == null) {
 				ItemParticlesClient.LOGGER.error("Failed to find interpolation method with name \"{}\"!", s);
 				return NO_INTERPOLATION;
 			}
-			return new DynamicSizeInterpolation(s, function);
+			return interpolation;
 		}, (i) -> i.id);
-	}
-
-	private String id;
-
-	private Function<Double, Double> function;
-
-	private static void register(String id, Function<Double, Double> function) {
-		REGISTERED_INTERPOLATIONS.put(id, function);
-	}
-
-	public double getInterpolated(double first, double second, double progress) {
-		return Mth.lerp(this.function.apply(progress), first, second);
 	}
 
 }

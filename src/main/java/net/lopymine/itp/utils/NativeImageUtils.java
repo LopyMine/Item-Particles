@@ -7,10 +7,10 @@ import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.experimental.ExtensionMethod;
 import net.lopymine.itp.ItemParticles;
+import net.lopymine.itp.config.particle.PaletteTextures.PaletteMatching;
 import net.lopymine.itp.extension.NativeImageExtension;
-import net.lopymine.itp.family.FamilyParticleData.TextureGenerationMode;
 import net.lopymine.itp.utils.iac.RenderedItemImage.Pixel;
-import net.lopymine.mossylib.utils.ArgbUtils;
+import net.lopymine.mossylib.utils.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.*;
 import net.minecraft.resources.Identifier;
@@ -170,9 +170,9 @@ public class NativeImageUtils {
 		return new NativeImageAndColor(result, lastReferenceColor);
 	}
 
-	public static SourceColors clusterColors(List<Pixel> colors, TextureGenerationMode textureGenerationMode) {
+	public static SourceColors clusterColors(List<Pixel> colors, PaletteMatching paletteMatching) {
 		if (colors.isEmpty()) {
-			return new SourceColors(new ArrayList<>(), textureGenerationMode);
+			return new SourceColors(new ArrayList<>(), paletteMatching);
 		}
 
 		int groupDifference = 12;
@@ -191,7 +191,7 @@ public class NativeImageUtils {
 			cluster.add(color);
 		}
 
-		return new SourceColors(new ArrayList<>(clusters.values()), textureGenerationMode);
+		return new SourceColors(new ArrayList<>(clusters.values()), paletteMatching);
 	}
 
 	private static int createClusterKey(int color, int bucketSize) {
@@ -209,16 +209,9 @@ public class NativeImageUtils {
 	public static NativeImage loadFromResource(Identifier id) {
 		Resource resource = Minecraft.getInstance().getResourceManager().getResource(id).orElse(null);
 		if (resource == null) {
-			AbstractTexture texture = Minecraft.getInstance().getTextureManager().byPath.get(id);
-
-			if (!(texture instanceof DynamicTexture backedTexture)) {
-				ItemParticles.LOGGER.error("Failed to find texture from TextureManager! Id: \"{}\", Texture Class: \"{}\"", id, texture == null ? "null" : texture.getClass().getSimpleName());
-				return null;
-			}
-
-			NativeImage image = backedTexture.getPixels();
+			NativeImage image = DynamicTextures.getPixels(id);
 			if (image == null) {
-				ItemParticles.LOGGER.error("Found image in TextureManager, but it's null somehow!? Id: \"{}\"", id);
+				ItemParticles.LOGGER.error("Failed to find dynamic texture image! Id: \"{}\"", id);
 				return null;
 			}
 
@@ -239,11 +232,11 @@ public class NativeImageUtils {
 	public static class SourceColors {
 
 		private final ArrayList<ColorCluster> clusters;
-		private final TextureGenerationMode textureGenerationMode;
+		private final PaletteMatching paletteMatching;
 
-		private SourceColors(ArrayList<ColorCluster> clusters, TextureGenerationMode textureGenerationMode) {
+		private SourceColors(ArrayList<ColorCluster> clusters, PaletteMatching paletteMatching) {
 			this.clusters              = clusters;
-			this.textureGenerationMode = textureGenerationMode;
+			this.paletteMatching = paletteMatching;
 		}
 
 		public List<Integer> getBestPixelsByLuminance(float targetLuminance, int fallbackColor) {
@@ -253,7 +246,7 @@ public class NativeImageUtils {
 
 			ArrayList<ColorCluster> sortClusters = new ArrayList<>(this.clusters);
 			for (ColorCluster cluster : sortClusters) {
-				cluster.calcScore(targetLuminance, this.textureGenerationMode);
+				cluster.calcScore(targetLuminance, this.paletteMatching);
 			}
 
 			sortClusters.sort(Comparator.comparingDouble((ColorCluster c) -> c.score).reversed());
@@ -278,7 +271,7 @@ public class NativeImageUtils {
 			this.colors.add(color);
 		}
 
-		void calcScore(float targetLuminance, TextureGenerationMode textureGenerationMode) {
+		void calcScore(float targetLuminance, PaletteMatching paletteMatching) {
 			if (this.colors.isEmpty()) {
 				this.representativeColor = -1;
 				this.score               = Double.NEGATIVE_INFINITY;
@@ -304,13 +297,13 @@ public class NativeImageUtils {
 			double frequencyScore = Math.log1p(this.colors.size());
 
 			double score = 1.0F;
-			if (textureGenerationMode.isLuminance()) {
+			if (paletteMatching.isLuminance()) {
 				score *= luminanceScore;
 			}
-			if (textureGenerationMode.isSaturation()) {
+			if (paletteMatching.isSaturation()) {
 				score *= saturationScore;
 			}
-			if (textureGenerationMode.isFrequency()) {
+			if (paletteMatching.isFrequency()) {
 				score *= frequencyScore;
 			}
 

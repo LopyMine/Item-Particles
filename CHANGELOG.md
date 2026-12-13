@@ -1,1 +1,9 @@
-- little particle rendering fix
+- Ported to 26.4 & added particles for new items (ice, snow bricks, calcite and more)
+- Added particles editor (same as in Inventory Particles)
+- Family particles are now called "Auto Particles" and can copy visuals from any regular particle config, old family configs are still supported
+- Added `#auto` spawn area, which is built from the item shape
+- Configs can now be applied to any item by NBT conditions only, without item or tag
+- Fixed auto particles of fluid buckets choosing wrong spawn area
+- Fixed crash with fluid buckets on Forge
+- Fixed auto particles not working for modded items with Fabric Renderer API models (like Create) on Fabric
+- Fixed spawn points debug rendering behind items in first person

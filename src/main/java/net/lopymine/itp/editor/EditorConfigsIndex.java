@@ -1,0 +1,162 @@
+package net.lopymine.itp.editor;
+
+import com.google.gson.*;
+import com.mojang.datafixers.util.Either;
+import com.mojang.serialization.JsonOps;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import java.util.stream.Stream;
+import net.lopymine.itp.ItemParticles;
+import net.lopymine.itp.client.ItemParticlesClient;
+import net.lopymine.itp.config.misc.CachedItem;
+import net.lopymine.itp.config.particle.*;
+import net.lopymine.itp.editor.EditorConfigEntry.Source;
+import net.lopymine.itp.element.texture.ITexture;
+import net.lopymine.itp.resourcepack.manager.*;
+import net.minecraft.resources.Identifier;
+import org.jetbrains.annotations.Nullable;
+
+public class EditorConfigsIndex {
+
+	public static List<EditorConfigEntry> ofPack(PackEditSession session) {
+		List<EditorConfigEntry> entries = new ArrayList<>();
+
+		Path assets = session.getPackFolder().resolve("assets");
+		if (!Files.isDirectory(assets)) {
+			return entries;
+		}
+
+		try (Stream<Path> namespaces = Files.list(assets)) {
+			for (Path namespaceFolder : namespaces.filter(Files::isDirectory).toList()) {
+				String namespace = namespaceFolder.getFileName().toString();
+				Path particles = session.getPackFolder().resolve(ParticlesPackLayout.particlesFolder(namespace));
+				if (!Files.isDirectory(particles)) {
+					continue;
+				}
+
+				try (Stream<Path> files = Files.walk(particles)) {
+					for (Path file : files.filter(EditorConfigsIndex::isConfigFile).toList()) {
+						String path = ParticlesPackLayout.removeConfigExtension(particles.relativize(file).toString().replace('\\', '/'));
+						entries.add(createPackEntry(session, namespace, path, file));
+					}
+				}
+			}
+		} catch (IOException e) {
+			ItemParticlesClient.LOGGER.error("Failed to index particle configs of \"{}\":", session.getPackName(), e);
+		}
+
+		entries.sort(Comparator.comparing(EditorConfigEntry::getFullPath, String.CASE_INSENSITIVE_ORDER));
+		return entries;
+	}
+
+	public static List<EditorConfigEntry> ofOthers(PackEditSession session) {
+		Map<Identifier, String> sourcePacks = ParticlesConfigsManager.getInstance().getSourcePacks();
+
+		List<EditorConfigEntry> entries = new ArrayList<>();
+
+		ParticlesConfigsManager.REGISTERED_CONFIGS.forEach((id, configs) -> {
+			String sourcePackId = sourcePacks.getOrDefault(id, "unknown");
+			if (session.isOwnPack(sourcePackId)) {
+				return;
+			}
+
+			List<String> itemIds = new ArrayList<>();
+			for (ParticleConfig config : configs) {
+				itemIds.addAll(getItemIds(config));
+			}
+
+			Source source = sourcePackId.startsWith(ParticlesPacksManager.FILE_PACK_PREFIX) ? Source.OTHER_PACK : Source.MOD;
+			entries.add(new EditorConfigEntry(id, id.getNamespace(), getShortPath(id), source, sourcePackId, itemIds, null));
+		});
+
+		entries.sort(Comparator.comparing(EditorConfigEntry::getFullPath, String.CASE_INSENSITIVE_ORDER));
+		return entries;
+	}
+
+	@Nullable
+	public static EditorConfigEntry findById(PackEditSession session, Identifier id) {
+		for (EditorConfigEntry entry : session.getPackEntries()) {
+			if (entry.id().equals(id)) {
+				return entry;
+			}
+		}
+		for (EditorConfigEntry entry : session.getOtherEntries()) {
+			if (entry.id().equals(id)) {
+				return entry;
+			}
+		}
+		return null;
+	}
+
+	public static ParticleConfig deepCopy(ParticleConfig config) {
+		JsonElement json = ParticleConfig.CODEC.encodeStart(JsonOps.INSTANCE, config)/*? if >=1.20.5 {*/.getOrThrow()/*?} else {*//*.getOrThrow(false, ItemParticlesClient.LOGGER::error)*//*?}*/;
+		return ParticleConfig.CODEC.decode(JsonOps.INSTANCE, json)/*? if >=1.20.5 {*/.getOrThrow()/*?} else {*//*.getOrThrow(false, ItemParticlesClient.LOGGER::error)*//*?}*/.getFirst();
+	}
+
+	@Nullable
+	public static LoadedConfig load(EditorConfigEntry entry) {
+		if (entry.file() == null) {
+			List<ParticleConfig> configs = ParticlesConfigsManager.REGISTERED_CONFIGS.get(entry.id());
+			if (configs == null || configs.isEmpty()) {
+				return null;
+			}
+			return new LoadedConfig(deepCopy(configs.get(0)), new HashSet<>(ParticleConfig.VISUAL_KEYS));
+		}
+
+		try (BufferedReader reader = Files.newBufferedReader(entry.file(), StandardCharsets.UTF_8)) {
+			JsonElement json = JsonParser.parseReader(reader);
+			ParticleConfig config = ParticleConfig.CODEC.decode(JsonOps.INSTANCE, json)/*? if >=1.20.5 {*/.getOrThrow()/*?} else {*//*.getOrThrow(false, ItemParticlesClient.LOGGER::error)*//*?}*/.getFirst();
+			Set<String> keys = json instanceof JsonObject object ? new HashSet<>(object.keySet()) : Set.of();
+			return new LoadedConfig(config, keys);
+		} catch (Exception e) {
+			ItemParticlesClient.LOGGER.error("Failed to read particle config from \"{}\":", entry.file(), e);
+			return null;
+		}
+	}
+
+	public static List<ITexture> loadTextures(EditorConfigEntry entry) {
+		if (entry.file() == null) {
+			List<ParticleConfig> configs = ParticlesConfigsManager.REGISTERED_CONFIGS.get(entry.id());
+			return configs == null || configs.isEmpty() ? List.of() : configs.get(0).getTextures();
+		}
+
+		LoadedConfig loaded = load(entry);
+		return loaded == null ? List.of() : loaded.config().getTextures();
+	}
+
+	public static List<String> getItemIds(ParticleConfig config) {
+		List<String> itemIds = new ArrayList<>();
+		for (ParticleHolder holder : config.getHolders()) {
+			Either<CachedItem, Identifier> itemOrTag = holder.getItemOrTag();
+			itemOrTag.ifLeft((cachedItem) -> itemIds.add(cachedItem.isAny() ? CachedItem.ANY_KEYWORD : cachedItem.getId().toString()));
+			itemOrTag.ifRight((tag) -> itemIds.add("#" + tag));
+		}
+		return itemIds;
+	}
+
+	private static EditorConfigEntry createPackEntry(PackEditSession session, String namespace, String path, Path file) {
+		Identifier id = ItemParticles.id(namespace, "%s/%s".formatted(ParticlesConfigsManager.getInstance().getFolderPath(), path));
+		EditorConfigEntry entry = new EditorConfigEntry(id, namespace, path, Source.PACK, ParticlesPacksManager.FILE_PACK_PREFIX + session.getPackName(), new ArrayList<>(), file);
+
+		LoadedConfig loaded = load(entry);
+		if (loaded != null) {
+			entry.itemIds().addAll(getItemIds(loaded.config()));
+		}
+
+		return entry;
+	}
+
+	private static String getShortPath(Identifier id) {
+		String prefix = ParticlesConfigsManager.getInstance().getFolderPath() + "/";
+		String path = id.getPath();
+		return path.startsWith(prefix) ? path.substring(prefix.length()) : path;
+	}
+
+	private static boolean isConfigFile(Path path) {
+		return ParticlesPackLayout.isConfigFile(path) && !ParticlesPackLayout.isShadowedJson5(path);
+	}
+
+	public record LoadedConfig(ParticleConfig config, Set<String> keys) { }
+}

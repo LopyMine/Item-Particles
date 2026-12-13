@@ -1,9 +1,10 @@
 package net.lopymine.itp.element.size;
 
 import com.mojang.serialization.Codec;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
 import lombok.*;
 import static net.lopymine.mossylib.utils.CodecUtils.option;
+
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 @Getter
 @Setter
@@ -24,14 +25,14 @@ public class DynamicSize {
 
 	public DynamicSize(double width, double height) {
 		this.interpolation = DynamicSizeInterpolation.NO_INTERPOLATION;
-		this.width         = width;
-		this.height        = height;
+		this.width  = width;
+		this.height = height;
 	}
 
 	public DynamicSize() {
 		this.interpolation = DynamicSizeInterpolation.NO_INTERPOLATION;
-		this.width         = 8F;
-		this.height        = 8F;
+		this.width  = 8F;
+		this.height = 8F;
 	}
 
 }

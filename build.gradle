@@ -24,7 +24,7 @@ mossyDependencies {
 
 		disable("punchy-fpa")
 		disable("hold-my-items-reforged")
-		disable("hold-my-items")
+		//disable("hold-my-items")
 		disable("itemphysic")
 		disable("interactic-renewed")
 	}
@@ -58,6 +58,7 @@ dependencies {
 stonecutter {
 	replacements.string(current.parsed >= "1.21.11") {
 		replace("TagKey::location", "TagKey::location")
+		replace("tag.key().location()", "tag.key().location()")
 	}
 }
 
@@ -81,6 +82,11 @@ stonecutter {
 
 	replacements.string(current.parsed >= "1.21.11") {
 		replace("import net.minecraft.Util;", "import net.minecraft.util.Util;")
+	}
+
+	replacements.string(current.parsed >= "26.4") {
+		replace("RenderPipelines.GUI_TEXTURED", "GuiPipeline.TEXTURED")
+		replace("SharedSuggestionProvider.suggest(", "SuggestionContext.suggest(")
 	}
 }
 

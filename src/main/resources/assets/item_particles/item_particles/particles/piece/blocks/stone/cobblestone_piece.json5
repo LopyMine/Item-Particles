@@ -75,10 +75,13 @@
 		
 		
 		
-		//? if <=1.21.11 {
-		/*{
+		//? if >=1.21.11 {
+		{
 			"item": "minecraft:stone_spear",
-			"spawn_area": "2d/stone_spear_piece.png",
+			"spawn_area": {
+				"minecraft:item/stone_spear_in_hand": "2d/stone_spear_piece.png",
+				"minecraft:item/stone_spear": "2d/stone_spear_piece0.png"
+			},
 			"spawn_count": [0, 1],
 			"spawn_frequency": [10, 40],
 			"speed_coefficient": 0.1,
@@ -86,7 +89,7 @@
 			"nbt_conditions_match": "any",
 			"nbt_conditions": []
 		},
-		*///?}
+		//?}
 		{
 			"item": "minecraft:stone_sword",
 			"spawn_area": "2d/stone_sword_piece.png",

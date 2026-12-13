@@ -5,7 +5,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.*;
 import net.lopymine.itp.ItemParticles;
-import net.lopymine.itp.atlas.ItemParticlesAtlasManager;
+import net.lopymine.itp.atlas.*;
 import net.lopymine.itp.family.atlas.*;
 import net.lopymine.itp.family.atlas.stitch.*;
 import net.minecraft.client.Minecraft;
@@ -53,7 +53,7 @@ public class FamilyParticlesAtlasManager {
 
 	@NotNull
 	public TextureAtlas createNotRegisteredInstance() {
-		return new TextureAtlas(this.atlasId);
+		return OtherAtlasManager.createNotRegisteredAtlas(this.atlasId);
 	}
 
 	@NotNull
@@ -68,6 +68,9 @@ public class FamilyParticlesAtlasManager {
 		if (this.atlasTexture != null && this.atlasTexture.isLocked()) {
 			LockableAtlasTexture atlasTexture = new LockableAtlasTexture(texture);
 			this.atlasTexture.setUnlockHook(() -> set(atlasTexture));
+			//? if >=26.4 {
+			/*OtherAtlasManager.registerAtlas(this.atlasTexture.getAtlas());
+			*///?}
 			return;
 		}
 
@@ -76,10 +79,9 @@ public class FamilyParticlesAtlasManager {
 
 	@NotNull
 	private LockableAtlasTexture set(@NotNull LockableAtlasTexture texture) {
-		TextureAtlas atlas = texture.getAtlas();
+		TextureAtlas previous = this.atlasTexture == null ? null : this.atlasTexture.getAtlas();
 		this.atlasTexture = texture;
-		Identifier id = atlas.location();
-		Minecraft.getInstance().getTextureManager().register(id, atlas);
+		OtherAtlasManager.replaceAtlas(previous, texture.getAtlas());
 		return this.atlasTexture;
 	}
 
@@ -117,7 +119,8 @@ public class FamilyParticlesAtlasManager {
 		if (this.atlasTexture == null) {
 			return;
 		}
-		this.atlasTexture.getAtlas().close();
+		OtherAtlasManager.closeAtlas(this.atlasTexture.getAtlas());
+		this.atlasTexture = null;
 	}
 
 	private record AtlasStitchingContext(int version, TextureAtlas atlas, Set<AtlasSprite> atlasSprites,
@@ -132,7 +135,17 @@ public class FamilyParticlesAtlasManager {
 			try {
 				this.atlas.upload(result);
 			} catch (Exception e) {
-				ItemParticles.LOGGER.warn("Failed to upload sprites into atlas:", e);
+				ItemParticles.LOGGER.warn("Failed to upload sprites into atlas \"{}\":", this.atlas.location(), e);
+				this.atlas.close();
+				//? if >=26.4 {
+				/*LockableAtlasTexture current = this.manager.getAtlasTexture();
+				if (current != null) {
+					OtherAtlasManager.registerAtlas(current.getAtlas());
+				}
+				*///?}
+				this.atlasSprites.forEach(AtlasSprite::markUploaded);
+				this.manager.getStitchHooksManager().runAllHooks(false);
+				return;
 			}
 			this.atlasSprites.forEach(AtlasSprite::markUploaded);
 			this.manager.setAtlas(this.atlas);

@@ -1,38 +1,51 @@
 {
-	"keywords": [
-		"fur",
-		"carpet",
-		"string",
-		"wool",
-		"bed"
-	],
-	"tags": [
-		"c:strings",
-		"minecraft:wool",
-		"minecraft:banners",
-		"minecraft:beds"
-	],
+	"priority": 1000,
+	"item_filters": {
+		"id_keywords": [
+			"fur",
+			"carpet",
+			"string",
+			"wool",
+			"bed"
+		],
+		"tags": [
+			"c:strings",
+			"minecraft:wool",
+			"minecraft:banners",
+			"minecraft:beds"
+		]
+	},
+
 	"particles": [
 		{
-			"id": "family/piece/wool/wool",
-			"textures": [
-				"item_particles:piece/wool/piece_0.png",
-				"item_particles:piece/wool/piece_1.png",
-				"item_particles:piece/wool/piece_2.png"
-			],
-			"texture_generation_mode": {
-				"luminance": true,
-				"saturation": false,
-				"frequency": true
+			"copy_visual_from": "piece/blocks/wool/white_wool_piece",
+			"textures": {
+				"type": "generate_from_palette",
+				"templates": [
+					"item_particles:piece/wool/piece_0.png",
+					"item_particles:piece/wool/piece_1.png",
+					"item_particles:piece/wool/piece_2.png"
+				],
+				"palette_from": "item",
+				"palette_matching": {
+					"luminance": true,
+					"saturation": false,
+					"frequency": true
+				}
 			},
-			"spawn_count": [0, 3],
-			"spawn_frequency": [10, 40],
-			"speed_coefficient": 0.2,
-			"nbt_conditions_match": "any",
-			"nbt_conditions": []
+
+			"basic_holder": {
+				"spawn_area": {
+					"area": "#auto",
+					"fallback": "#full"
+				},
+
+				"spawn_count": [0, 3],
+				"spawn_frequency": [10, 40],
+				"speed_coefficient": 0.2,
+				"nbt_conditions_match": "any",
+				"nbt_conditions": []
+			}
 		}
-	],
-	"family_groups": [],
-	"compatible": false,
-	"priority": 1000
+	]
 }

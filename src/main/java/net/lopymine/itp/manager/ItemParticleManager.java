@@ -6,7 +6,7 @@ import java.util.Map.Entry;
 import java.util.function.Function;
 import lombok.*;
 import net.lopymine.itp.ItemParticles;
-import net.lopymine.itp.client.ItemParticlesClient;
+import net.lopymine.itp.client.*;
 import net.lopymine.itp.config.ItemParticlesConfig;
 import net.lopymine.itp.config.particle.ParticleConfig;
 import net.lopymine.itp.element.controller.color.ColorController;
@@ -44,8 +44,6 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 
 	private static final ItemParticleManager INSTANCE = new ItemParticleManager();
 
-	private final Set<Vector3fc> debugItemTexels = new HashSet<>();
-	private final Set<Vector3fc> debugUsedTexels = new HashSet<>();
 
 	private final Map<UUID, Map<HumanoidArm, List<ItemParticleRequest>>> entityArmParticles = new HashMap<>();
 	private final Map<UUID, List<ItemParticleRequest>> droppedItemParticles = new HashMap<>();
@@ -95,7 +93,7 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 
 				ItemDisplayContext displayContext = ItemDisplayContext.FIXED;
 				ItemParticlesClient.CURRENT_STACK = "%s [%s]".formatted(item.getDescriptionId(), displayContext.getSerializedName());
-				List<ItemParticleRequest> particleRequests = this.createParticleRequests(stack, SpawnCategory.DROPPED_ITEM, Vec3.ZERO, Vec3.ZERO);
+				List<ItemParticleRequest> particleRequests = this.createParticleRequests(null, stack, SpawnCategory.DROPPED_ITEM, Vec3.ZERO, Vec3.ZERO);
 
 				//? if >=1.21.4 {
 				ItemStackRenderState state = new ItemStackRenderState();
@@ -104,7 +102,7 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 				//?} else {
 				/*SpawnPositions spawnPositions = getSpawnPositions(stack, displayContext, new PoseStack(), null, 0);
 				*///?}
-				this.acceptItemParticles(spawnPositions, particleRequests);
+				this.acceptItemParticles(null, spawnPositions, particleRequests, null);
 			}
 		} finally {
 			ItemParticlesClient.CURRENT_STACK = null;
@@ -113,19 +111,26 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 	}
 
 	@Nullable
-	private static Vector3fc getRandomPosVector(ItemParticleRequest request, Function<Identifier, @Nullable IParticleSpawnPos> spawnPosFunction, SpawnPositions spawnPositions) {
+	public static Vector3fc getRandomPosVector(ItemParticleRequest request, IParticleSpawnArea spawnArea, SpawnPositions spawnPositions) {
+		SpawnPoint point = getRandomSpawnPoint(request, spawnArea, spawnPositions);
+		return point == null ? null : point.position();
+	}
+
+	@Nullable
+	public static SpawnPoint getRandomSpawnPoint(ItemParticleRequest request, IParticleSpawnArea spawnArea, SpawnPositions spawnPositions) {
 		ArrayList<Identifier> keys = spawnPositions.keys;
 		if (keys.isEmpty()) {
 			return null;
 		}
 
-		if (ItemParticlesClient.isValidationEnabled() && keys.stream().noneMatch((key) -> spawnPosFunction.apply(key) != null)) {
+		IParticleSpawnArea area = spawnArea.resolve(keys);
+		if (ItemParticlesClient.isValidationEnabled() && !area.coversAny(keys)) {
 			ItemParticlesClient.logValidationError("No spawn pos for any of rendered textures {}, for {} from {}", keys, ItemParticlesClient.CURRENT_STACK, getValidationSource(request));
 		}
 
 		Identifier actualTexture = keys.get(request.random.nextInt(0, keys.size()));
 
-		IParticleSpawnPos pos = spawnPosFunction.apply(actualTexture);
+		IParticleSpawnPos pos = area.getRandomPos(actualTexture, request.getRandom());
 		if (pos == null) {
 			return null;
 		}
@@ -138,7 +143,16 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 			return null;
 		}
 
-		Vector3fc[] array = pos.get(request, map);
+		PixelPos pixel;
+		Vector3fc[] array;
+		if (pos == AdvancedSpawnPos.FULL_POS) {
+			List<PixelPos> pixels = new ArrayList<>(map.keySet());
+			pixel = pixels.get(request.getRandom().nextInt(0, pixels.size()));
+			array = map.get(pixel);
+		} else {
+			pixel = new PixelPos(pos.x(), pos.y());
+			array = pos.get(request, map);
+		}
 
 		if (array == null || array.length == 0) {
 			if (ItemParticlesClient.isValidationEnabled()) {
@@ -147,7 +161,8 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 			return null;
 		}
 
-		return array[request.getRandom().nextInt(array.length)];
+		int face = request.getRandom().nextInt(array.length);
+		return new SpawnPoint(actualTexture, pixel, face, array[face]);
 	}
 
 	private static String getValidationSource(ItemParticleRequest request) {
@@ -156,22 +171,18 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 			return "unknown spawner";
 		}
 
-		if (spawner.getSpawnArea() instanceof AdvancedSpawnAreas areas) {
-			return "%s, configured textures: %s".formatted(spawner.getSource(), areas.areas().keySet());
+		if (spawner.getSpawnArea() instanceof TextureSpawnArea area) {
+			return "%s, configured textures: %s".formatted(spawner.getSource(), area.areas().keySet());
 		}
 
 		return String.valueOf(spawner.getSource());
 	}
 
 	//? if >=1.21.4 {
-	private static SpawnPositions getSpawnPositions(ItemStackRenderState state, PoseStack poseStack) {
+	public static SpawnPositions getSpawnPositions(ItemStackRenderState state, PoseStack poseStack) {
 	//?} else {
 	/*private static SpawnPositions getSpawnPositions(ItemStack stack, ItemDisplayContext displayContext, PoseStack poseStack, @Nullable LivingEntity entity, int seed) {
 	*///?}
-		if (isCollectingDebugTexels()) {
-			ItemParticleManager.getInstance().getDebugItemTexels().clear();
-		}
-
 		Map<Identifier, Map<PixelPos, Vector3fc[]>> map = new HashMap<>();
 
 		//? if >=1.21.4 {
@@ -188,6 +199,12 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 	//? if <1.21.4 {
 	/*private static int getModelSeed(LivingEntity entity, ItemDisplayContext displayContext) {
 		return entity.getId() + displayContext.ordinal();
+	}
+
+	public static SpawnPositions getPreviewSpawnPositions(ItemStack stack, ItemDisplayContext displayContext) {
+		Map<Identifier, Map<PixelPos, Vector3fc[]>> map = new HashMap<>();
+		ModelTexelScanner.visitPixels(stack, displayContext, new PoseStack(), null, 0, collectSpawnPositions(map));
+		return new SpawnPositions(map, new ArrayList<>(map.keySet()));
 	}
 	*///?}
 
@@ -206,13 +223,7 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 		return (texture, x, y, argb, position, faceCenters) -> {
 			PixelPos pos = new PixelPos(x, y);
 
-			map.computeIfAbsent(AdvancedSpawnAreaId.getValidatedBaseTexture(texture), (key) -> new HashMap<>()).put(pos, faceCenters);
-
-			if (isCollectingDebugTexels()) {
-				for (Vector3fc center : faceCenters) {
-					ItemParticleManager.getInstance().getDebugItemTexels().add(center);
-				}
-			}
+			map.computeIfAbsent(ParticleSpawnAreaId.normalizeTexture(texture), (key) -> new HashMap<>()).put(pos, faceCenters);
 		};
 	}
 
@@ -228,15 +239,16 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 
 	//? if >=1.21.4 {
 	public void acceptDroppedItemParticleRequests(ItemStackRenderState state, PoseStack poseStack, ItemClusterRenderState renderState) {
+		this.currentDroppedRenderState = null;
 		UUID uuid = ((RenderStateWithUUID) renderState).itemParticles$getUUID();
 		if (uuid == null) {
 			return;
 		}
 		List<ItemParticleRequest> requests = this.droppedItemParticles.remove(uuid);
-		if (requests == null || requests.isEmpty()) {
+		if (isNothingToAccept(uuid, requests)) {
 			return;
 		}
-		this.acceptItemParticles(getSpawnPositions(state, poseStack), requests);
+		this.acceptItemParticles(uuid, getSpawnPositions(state, poseStack), requests, null);
 	}
 
 	public void acceptItemFrameParticleRequests(ItemStackRenderState state, PoseStack poseStack, ItemFrameRenderState renderState) {
@@ -244,38 +256,44 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 		if (uuid == null) {
 			return;
 		}
-		this.acceptItemParticles(getSpawnPositions(state, poseStack), this.itemFrameParticles.remove(uuid));
+		List<ItemParticleRequest> requests = this.itemFrameParticles.remove(uuid);
+		if (isNothingToAccept(uuid, requests)) {
+			return;
+		}
+		this.acceptItemParticles(uuid, getSpawnPositions(state, poseStack), requests, null);
 	}
 	//?} else {
 	/*public void acceptDroppedItemParticleRequests(ItemStack stack, ItemDisplayContext displayContext, PoseStack poseStack, ItemEntity itemEntity) {
+		this.currentDroppedItemEntity = null;
 		List<ItemParticleRequest> requests = this.droppedItemParticles.remove(itemEntity.getUUID());
-		if (requests == null || requests.isEmpty()) {
+		if (isNothingToAccept(itemEntity.getUUID(), requests)) {
 			return;
 		}
-		this.acceptItemParticles(getSpawnPositions(stack, displayContext, poseStack, null, itemEntity.getId()), requests);
+		this.acceptItemParticles(itemEntity.getUUID(), getSpawnPositions(stack, displayContext, poseStack, null, itemEntity.getId()), requests, null);
 	}
 
 	public void acceptItemFrameParticleRequests(ItemStack stack, PoseStack poseStack, ItemFrame itemFrame) {
 		List<ItemParticleRequest> requests = this.itemFrameParticles.remove(itemFrame.getUUID());
-		if (requests == null || requests.isEmpty()) {
+		if (isNothingToAccept(itemFrame.getUUID(), requests)) {
 			return;
 		}
-		this.acceptItemParticles(getSpawnPositions(stack, ItemDisplayContext.FIXED, poseStack, null, itemFrame.getId()), requests);
+		this.acceptItemParticles(itemFrame.getUUID(), getSpawnPositions(stack, ItemDisplayContext.FIXED, poseStack, null, itemFrame.getId()), requests, null);
 	}
 	*///?}
 
 	//? if >=1.21.9 {
 	public void acceptShelfItemParticleRequests(ItemStackRenderState state, PoseStack poseStack, BlockPos blockPos, int slot) {
 		Map<Integer, List<ItemParticleRequest>> slots = this.shelfParticles.get(blockPos);
-		if (slots == null) {
-			return;
-		}
-
-		this.acceptItemParticles(getSpawnPositions(state, poseStack), slots.remove(slot));
-
-		if (slots.isEmpty()) {
+		List<ItemParticleRequest> requests = slots == null ? null : slots.remove(slot);
+		if (slots != null && slots.isEmpty()) {
 			this.shelfParticles.remove(blockPos);
 		}
+
+		Object key = SpawnPointsDebug.shelfKey(blockPos, slot);
+		if (isNothingToAccept(key, requests)) {
+			return;
+		}
+		this.acceptItemParticles(key, getSpawnPositions(state, poseStack), requests, null);
 	}
 	//?}
 
@@ -286,21 +304,30 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 	//? if >=1.21.4 {
 	public void acceptArmedItemParticleRequests(ItemStackRenderState state, PoseStack poseStack, HumanoidArm arm, ArmedEntityRenderState entityState) {
 		UUID uuid = ((RenderStateWithUUID) entityState).itemParticles$getUUID();
-		if (uuid == null) {
+		if (uuid == null || isFirstPersonCameraEntity(uuid)) {
 			return;
 		}
-		this.acceptItemParticles(getSpawnPositions(state, poseStack), this.pollArmRequests(uuid, arm), null);
+		List<ItemParticleRequest> requests = this.pollArmRequests(uuid, arm);
+		Object key = SpawnPointsDebug.armKey(uuid, arm);
+		if (isNothingToAccept(key, requests)) {
+			return;
+		}
+		this.acceptItemParticles(key, getSpawnPositions(state, poseStack), requests, null);
 	}
 	//?} else {
 	/*public void acceptArmedItemParticleRequests(ItemStack stack, PoseStack poseStack, HumanoidArm arm, LivingEntity entity) {
+		if (isFirstPersonCameraEntity(entity)) {
+			return;
+		}
 		List<ItemParticleRequest> requests = this.pollArmRequests(entity.getUUID(), arm);
-		if (requests == null || requests.isEmpty()) {
+		Object key = SpawnPointsDebug.armKey(entity.getUUID(), arm);
+		if (isNothingToAccept(key, requests)) {
 			return;
 		}
 
 		ItemDisplayContext displayContext = arm == HumanoidArm.RIGHT ? ItemDisplayContext.THIRD_PERSON_RIGHT_HAND : ItemDisplayContext.THIRD_PERSON_LEFT_HAND;
 
-		this.acceptItemParticles(getSpawnPositions(stack, displayContext, poseStack, entity, getModelSeed(entity, displayContext)), requests, null);
+		this.acceptItemParticles(key, getSpawnPositions(stack, displayContext, poseStack, entity, getModelSeed(entity, displayContext)), requests, null);
 	}
 	*///?}
 
@@ -323,17 +350,18 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 		}
 
 		List<ItemParticleRequest> requests = this.pollArmRequests(entity.getUUID(), arm);
-		if (requests == null || requests.isEmpty()) {
+		Object key = SpawnPointsDebug.armKey(entity.getUUID(), arm);
+		if (isNothingToAccept(key, requests)) {
 			return;
 		}
 
 		//? if >=1.21.4 {
-		this.acceptItemParticles(getSpawnPositions(state, poseStack), requests, FirstPersonSpace.getToLevel(new Matrix4f()));
+		this.acceptItemParticles(key, getSpawnPositions(state, poseStack), requests, FirstPersonSpace.getToLevel(new Matrix4f()));
 		//?} else {
 		/*PoseStack pose = new PoseStack();
 		pose.last().pose().set(poseStack.last().pose());
 		pose.last().normal().set(poseStack.last().normal());
-		this.pendingFirstPersonRequests.add(() -> this.acceptItemParticles(getSpawnPositions(stack, displayContext, pose, entity, getModelSeed(entity, displayContext)), requests, FirstPersonSpace.getToLevel(new Matrix4f())));
+		this.pendingFirstPersonRequests.add(() -> this.acceptItemParticles(key, getSpawnPositions(stack, displayContext, pose, entity, getModelSeed(entity, displayContext)), requests, FirstPersonSpace.getToLevel(new Matrix4f())));
 		*///?}
 	}
 
@@ -360,11 +388,15 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 		return requests;
 	}
 
-	private void acceptItemParticles(SpawnPositions spawnPositions, @Nullable List<ItemParticleRequest> requests) {
-		this.acceptItemParticles(spawnPositions, requests, null);
+	private static boolean isNothingToAccept(Object key, @Nullable List<ItemParticleRequest> requests) {
+		return (requests == null || requests.isEmpty()) && !SpawnPointsDebug.isTracked(key);
 	}
 
-	private void acceptItemParticles(SpawnPositions spawnPositions, @Nullable List<ItemParticleRequest> requests, @Nullable Matrix4f transform) {
+	private void acceptItemParticles(@Nullable Object key, SpawnPositions spawnPositions, @Nullable List<ItemParticleRequest> requests, @Nullable Matrix4f transform) {
+		if (SpawnPointsDebug.isTracked(key)) {
+			SpawnPointsDebug.updatePoints(key, spawnPositions, transform, GameRendererUtils.getPosition(GameRendererUtils.getMainCamera()));
+		}
+
 		if (requests == null || requests.isEmpty()) {
 			if (ItemParticlesClient.isValidationEnabled()) {
 				ItemParticlesClient.logValidationError("No particles were spawned for {}", ItemParticlesClient.CURRENT_STACK);
@@ -385,24 +417,21 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 			return;
 		}
 
-		if (isCollectingDebugTexels()) {
-			this.debugUsedTexels.clear();
-		}
-
 		for (ItemParticleRequest request : requests) {
-			Function<Identifier, @Nullable IParticleSpawnPos> spawnPosFunction = request.getSpawnPosFunction();
-			if (spawnPosFunction == null) {
+			IParticleSpawnArea spawnArea = request.getSpawnArea();
+			if (spawnArea == null) {
 				if (ItemParticlesClient.isValidationEnabled()) {
-					ItemParticlesClient.logValidationError("No spawn pos func for {}", ItemParticlesClient.CURRENT_STACK);
+					ItemParticlesClient.logValidationError("No spawn area for {}", ItemParticlesClient.CURRENT_STACK);
 				}
 				continue;
 			}
 
-			Vector3fc vector = getRandomPosVector(request, spawnPosFunction, spawnPositions);
-			if (vector == null) {
+			SpawnPoint point = getRandomSpawnPoint(request, spawnArea, spawnPositions);
+			if (point == null) {
 				continue;
 			}
 
+			Vector3fc vector = point.position();
 			if (transform != null) {
 				vector = transform.transformPosition(new Vector3f(vector));
 			}
@@ -428,26 +457,22 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 			particle.tick();
 			Minecraft.getInstance().particleEngine.add(particle);
 
-			if (isCollectingDebugTexels()) {
-				ItemParticleManager.getInstance().getDebugUsedTexels().add(vector);
-			}
+			SpawnPointsDebug.markUsed(key, point, camera);
 		}
 	}
 
 	public void tick() {
-		if (!ItemParticlesConfig.getInstance().getMainConfig().isDebugModeEnabled()) {
-			this.debugItemTexels.clear();
-			this.debugUsedTexels.clear();
-		}
 		//? if <1.21.4 {
 		/*this.pendingFirstPersonRequests.clear();
 		*///?}
 		this.runSoft(() -> {
 			this.cameraPos = GameRendererUtils.getPosition(GameRendererUtils.getMainCamera());
+			SpawnPointsDebug.beginTick();
 			this.createArmItemParticleRequests();
 			this.createDroppedItemParticleRequests();
 			this.createItemFrameParticleRequests();
 			this.createShelfItemParticleRequests();
+			SpawnPointsDebug.endTick();
 			this.resetSkippedSpawners();
 		}, "ticking_item_particles");
 	}
@@ -466,9 +491,9 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 		return pos.distanceToSqr(this.cameraPos) > distance * distance;
 	}
 
-	private List<ItemParticleRequest> createParticleRequests(ItemStack stack, SpawnCategory category, Vec3 impulse, Vec3 pos) {
-		List<IParticleSpawner> particleSpawners = ParticlesConfigsManager.getSpawnersForItem(stack.getItem());
-		if (particleSpawners == null) {
+	private List<ItemParticleRequest> createParticleRequests(@Nullable Object debugKey, ItemStack stack, SpawnCategory category, Vec3 impulse, Vec3 pos) {
+		List<IParticleSpawner> particleSpawners = StackSpawnersResolver.resolve(stack);
+		if (particleSpawners.isEmpty()) {
 			if (ItemParticlesClient.isValidationEnabled()) {
 				ItemParticlesClient.logValidationError("No registered particle spawners for {}", ItemParticlesClient.CURRENT_STACK);
 			}
@@ -479,6 +504,8 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 			this.skippedSpawners.addAll(particleSpawners);
 			return new ArrayList<>();
 		}
+
+		SpawnPointsDebug.updateAreas(debugKey, particleSpawners);
 
 		SpawnContext context = new SpawnContext(stack, category, impulse.x() * 5, impulse.y() * 5, impulse.z() * 5);
 		List<ItemParticleRequest> particles = new ArrayList<>();
@@ -511,7 +538,7 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 				continue;
 			}
 
-			List<ItemParticleRequest> particleRequests = this.createParticleRequests(stack, SpawnCategory.DROPPED_ITEM, getSpeed(itemEntity), itemEntity.position());
+			List<ItemParticleRequest> particleRequests = this.createParticleRequests(itemEntity.getUUID(), stack, SpawnCategory.DROPPED_ITEM, getSpeed(itemEntity), itemEntity.position());
 			if (particleRequests.isEmpty()) {
 				continue;
 			}
@@ -535,7 +562,7 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 				continue;
 			}
 
-			List<ItemParticleRequest> particleRequests = this.createParticleRequests(stack, SpawnCategory.ITEM_FRAME, Vec3.ZERO, itemFrame.position());
+			List<ItemParticleRequest> particleRequests = this.createParticleRequests(itemFrame.getUUID(), stack, SpawnCategory.ITEM_FRAME, Vec3.ZERO, itemFrame.position());
 			if (particleRequests.isEmpty()) {
 				continue;
 			}
@@ -556,7 +583,7 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 					continue;
 				}
 
-				List<ItemParticleRequest> particleRequests = this.createParticleRequests(stack, SpawnCategory.SHELF, Vec3.ZERO, pos);
+				List<ItemParticleRequest> particleRequests = this.createParticleRequests(SpawnPointsDebug.shelfKey(entry.getKey(), slot), stack, SpawnCategory.SHELF, Vec3.ZERO, pos);
 				if (particleRequests.isEmpty()) {
 					continue;
 				}
@@ -589,7 +616,7 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 					continue;
 				}
 
-				List<ItemParticleRequest> particleRequests = this.createParticleRequests(stack, category, impulse, livingEntity.position());
+				List<ItemParticleRequest> particleRequests = this.createParticleRequests(SpawnPointsDebug.armKey(livingEntity.getUUID(), arm), stack, category, impulse, livingEntity.position());
 				if (particleRequests.isEmpty()) {
 					continue;
 				}
@@ -621,13 +648,15 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 		*///?}
 	}
 
-	private static boolean isCollectingDebugTexels() {
-		return ItemParticlesConfig.getInstance().getMainConfig().isDebugModeEnabled() && !ItemParticlesClient.isValidationEnabled();
-	}
-
 	public static boolean isFirstPersonCameraEntity(LivingEntity entity) {
 		Minecraft minecraft = Minecraft.getInstance();
 		return entity == minecraft.getCameraEntity() && minecraft.options.getCameraType().isFirstPerson();
+	}
+
+	private static boolean isFirstPersonCameraEntity(UUID uuid) {
+		Minecraft minecraft = Minecraft.getInstance();
+		Entity camera = minecraft.getCameraEntity();
+		return camera != null && camera.getUUID().equals(uuid) && minecraft.options.getCameraType().isFirstPerson();
 	}
 
 	@Setter
@@ -642,7 +671,7 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 		@Nullable
 		private ParticleConfig config;
 		@Nullable
-		private Function<Identifier, @Nullable IParticleSpawnPos> spawnPosFunction;
+		private IParticleSpawnArea spawnArea;
 		@Nullable
 		private ParticleSpawner spawner;
 
@@ -656,7 +685,11 @@ public class ItemParticleManager extends AbstractElementsManager<ItemParticle, I
 
 	}
 
-	private record SpawnPositions(Map<Identifier, Map<PixelPos, Vector3fc[]>> map, ArrayList<Identifier> keys) {
+	public record SpawnPositions(Map<Identifier, Map<PixelPos, Vector3fc[]>> map, ArrayList<Identifier> keys) {
+
+	}
+
+	public record SpawnPoint(Identifier texture, PixelPos pixel, int face, Vector3fc position) {
 
 	}
 }

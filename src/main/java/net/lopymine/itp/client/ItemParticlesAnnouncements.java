@@ -23,5 +23,9 @@ public class ItemParticlesAnnouncements {
 				})
 				.unlockDelay(10)
 				.build());
+
+		MossyAnnouncements.register(Announcement.builder(ItemParticles.MOD_ID, "3.0.0/particles_editor")
+				.message(ItemParticles.text("announcement.particles_editor"))
+				.build());
 	}
 }

@@ -1,8 +1,9 @@
 package net.lopymine.itp.element.size;
 
+import lombok.*;
+
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import lombok.*;
 
 @Getter
 @Setter

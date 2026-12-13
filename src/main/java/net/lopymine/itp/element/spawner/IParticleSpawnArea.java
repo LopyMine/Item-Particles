@@ -1,14 +1,27 @@
 package net.lopymine.itp.element.spawner;
 
-import java.util.function.Function;
+import java.util.Collection;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
-import org.jspecify.annotations.Nullable;
+import org.jetbrains.annotations.Nullable;
 
 public interface IParticleSpawnArea {
 
-	boolean isEmpty();
+	boolean covers(Identifier texture);
 
-	Function<Identifier, @Nullable IParticleSpawnPos> getRandomPosFunction(RandomSource random);
+	@Nullable
+	IParticleSpawnPos getRandomPos(Identifier texture, RandomSource random);
 
+	default IParticleSpawnArea resolve(Collection<Identifier> textures) {
+		return this;
+	}
+
+	default boolean coversAny(Collection<Identifier> textures) {
+		for (Identifier texture : textures) {
+			if (this.covers(texture)) {
+				return true;
+			}
+		}
+		return false;
+	}
 }

@@ -427,7 +427,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.*;
 import org.jetbrains.annotations.Nullable;
 
 //? if fabric {
@@ -472,9 +472,15 @@ public class ItemRendering {
 
 	@Nullable
 	private static RenderedFluidImage createFluidImage(BucketItem bucketItem) {
-		FluidState fluidState = bucketItem.content.defaultFluidState();
+		//? if fabric || neoforge {
+		Fluid content = bucketItem.content;
+		//?} elif forge {
+		/^Fluid content = bucketItem.getFluid();
+		 ^///?}
+
+		FluidState fluidState = content.defaultFluidState();
 		//? if fabric {
-		FluidRenderHandler handler = FluidRenderHandlerRegistry.INSTANCE.get(bucketItem.content);
+		FluidRenderHandler handler = FluidRenderHandlerRegistry.INSTANCE.get(content);
 		if (handler == null) {
 			return null;
 		}

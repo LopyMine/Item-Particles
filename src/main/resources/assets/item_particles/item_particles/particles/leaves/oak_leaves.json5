@@ -36,10 +36,13 @@
 		
 		
 		
-		//? if <=1.21.4 {
-		/*{
+		//? if >=1.21.11 {
+		{
 			"item": "minecraft:wooden_spear",
-			"spawn_area": "2d/wooden_spear_leaves.png",
+			"spawn_area": {
+				"minecraft:item/wooden_spear_in_hand": "2d/wooden_spear_leaves.png",
+				"minecraft:item/wooden_spear": "2d/wooden_spear_leaves0.png"
+			},
 			"spawn_count": [
 				0,
 				1
@@ -52,7 +55,7 @@
 			"color": "",
 			"nbt_conditions_match": "any"
 		},
-		*///?}
+		//?}
 		{
 			"item": "minecraft:stick",
 			"spawn_area": "2d/stick_leaves.png",
