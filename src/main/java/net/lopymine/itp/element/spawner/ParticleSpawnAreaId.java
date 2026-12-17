@@ -6,6 +6,7 @@ import java.util.*;
 import java.util.Map.Entry;
 import lombok.*;
 import net.lopymine.itp.ItemParticles;
+import net.lopymine.itp.t2o.Texture2ObjectsManager;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
@@ -232,14 +233,8 @@ public class ParticleSpawnAreaId {
 		if (this.mask == null) {
 			return AdvancedSpawnArea.EMPTY;
 		}
-		AdvancedSpawnArea area = AdvancedSpawnArea.readFromTexture(texture, this.mask);
-		if (area.isEmpty() && this.legacyMask != null) {
-			AdvancedSpawnArea legacyArea = AdvancedSpawnArea.readFromTexture(texture, this.legacyMask);
-			if (!legacyArea.isEmpty()) {
-				return legacyArea;
-			}
-		}
-		return area;
+		boolean legacy = this.legacyMask != null && !Texture2ObjectsManager.hasTexture(this.mask) && Texture2ObjectsManager.hasTexture(this.legacyMask);
+		return AdvancedSpawnArea.readFromTexture(texture, legacy ? this.legacyMask : this.mask);
 	}
 
 	public boolean containsAuto() {
